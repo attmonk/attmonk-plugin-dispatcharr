@@ -61,6 +61,11 @@ func MapDispatcharrProgram(channelID string, program dispatcharr.Program) model.
 		Categories: categories,
 		StartUnix:  startUnix,
 		EndUnix:    parseDispatcharrTime(program.EndTime.String()),
+
+		IsNew:         bool(program.CustomProperties.New),
+		IsRepeat:      bool(program.CustomProperties.PreviouslyShown),
+		IsPremiere:    bool(program.CustomProperties.Premiere),
+		IsFlaggedLive: bool(program.CustomProperties.Live),
 	}
 }
 

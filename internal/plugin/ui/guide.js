@@ -77,12 +77,93 @@ function resetGuideRows() {
   state.guideRenderFrame = 0;
 }
 
+// Programme badges. Each one comes from a real guide field (XMLTV <new/>,
+// <previously-shown/>, <premiere/>, <live/>, or Dispatcharr's matching
+// custom_properties) or the provider's own live marker, never from the title or
+// the clock: the cell's live tint already shows what is on now. Order is the
+// order they are shown and announced in.
+const guideBadgeDefs = [
+  { key: "live", label: "Live" },
+  { key: "premiere", label: "Premiere" },
+  { key: "new", label: "New" },
+  { key: "repeat", label: "Repeat" }
+];
+function guideProgramBadges(program, liveNow, settings) {
+  program = program || {};
+  settings = settings || {};
+  const present = {
+    live: !!(liveNow || program.isFlaggedLive === true || program.liveMarker),
+    premiere: program.isPremiere === true,
+    new: program.isNew === true,
+    repeat: program.isRepeat === true
+  };
+  return guideBadgeDefs.filter(function(def) { return present[def.key] && settings[def.key] !== false; });
+}
+
+// Category colours. EPG category labels map onto a fixed palette. The label
+// sets mirror the Go classifier in livetv_contract.go (exact words, so
+// "Sports non-event" talk shows stay in other); programmes with no category
+// get no colour. Precedence when a programme carries several: sports, movies,
+// news, kids.
+const guideCategoryLabels = {
+  sports: "Sports", movies: "Movie", news: "News", kids: "Kids", other: "Other"
+};
+const guideCategoryWords = {
+  sports: ["sports event", "sports", "sport"],
+  movies: ["movie", "movies", "film", "films", "feature film"],
+  news: ["news", "newsmagazine"],
+  kids: ["children", "childrens", "children s", "kids"]
+};
+const guideCategoryOrder = ["sports", "movies", "news", "kids"];
+const guideCategoryLookup = (function() {
+  const lookup = {};
+  guideCategoryOrder.forEach(function(kind) { guideCategoryWords[kind].forEach(function(word) { lookup[word] = kind; }); });
+  return lookup;
+})();
+function guideCategoryLabelKind(label) {
+  const normalized = String(label || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  if (!normalized) return "";
+  return Object.prototype.hasOwnProperty.call(guideCategoryLookup, normalized) ? guideCategoryLookup[normalized] : "other";
+}
+function guideCategoryKind(program) {
+  const labels = program && Array.isArray(program.categories) ? program.categories : [];
+  let found = "";
+  for (let i = 0; i < labels.length; i++) {
+    const kind = guideCategoryLabelKind(labels[i]);
+    if (!kind) continue;
+    if (kind !== "other") {
+      if (found === "" || found === "other" || guideCategoryOrder.indexOf(kind) < guideCategoryOrder.indexOf(found)) found = kind;
+    } else if (found === "") {
+      found = "other";
+    }
+  }
+  return found;
+}
+function guideBadgesHTML(badges, categoryKind) {
+  let html = "";
+  badges.forEach(function(badge) {
+    if (badge.key === "live") html += "<span class=\"epg-live-marker\" aria-hidden=\"true\">Live</span>";
+    else html += "<span class=\"epg-badge epg-badge-" + escapeHTML(badge.key) + "\" aria-hidden=\"true\">" + escapeHTML(badge.label) + "</span>";
+  });
+  if (categoryKind) html += "<span class=\"epg-cat-label\" aria-hidden=\"true\">" + escapeHTML(guideCategoryLabels[categoryKind] || "") + "</span>";
+  return html ? "<span class=\"epg-badges\">" + html + "</span>" : "";
+}
+// The cell button's aria-label replaces its visible text, so every badge and
+// the category are spelled out here; the visible chips are aria-hidden.
+function guideAnnouncedSuffix(badges, categoryKind) {
+  const labels = badges.map(function(badge) { return badge.label; });
+  if (categoryKind) labels.push(guideCategoryLabels[categoryKind] || "");
+  return labels.length ? " (" + labels.join(", ") + ")" : "";
+}
+
 function renderEPGCells(channel, channelIndex) {
   const windowInfo = guideWindow();
   const windowStart = windowInfo.start;
   const windowEnd = windowInfo.end;
   const now = Math.floor(Date.now() / 1000);
   const channelMatched = channelMatchesQuery(channel);
+  const badgeSettings = guideBadgeSettings();
+  const categoryColors = guideCategoryColorsEnabled();
   const programs = programsFor(channel.id).map(function(program) {
     const rawStart = program.startUnix || windowStart;
     const rawEnd = program.endUnix || rawStart + 1800;
@@ -113,9 +194,11 @@ function renderEPGCells(channel, channelIndex) {
     const placeholder = programIsGuidePlaceholder(program) || programEchoesChannel(program, channel);
     const programTitle = placeholder ? guideUnavailableLabel() : program.title || guideUnavailableLabel();
     const titleParts = epgProgramTitleParts(programTitle, placeholder ? null : program);
-    const accessibleTitle = titleParts.live ? titleParts.title + " Live" : titleParts.title;
+    const badges = placeholder ? [] : guideProgramBadges(program, titleParts.live, badgeSettings);
+    const categoryKind = categoryColors && !placeholder ? guideCategoryKind(program) : "";
+    const accessibleTitle = titleParts.title + guideAnnouncedSuffix(badges, categoryKind);
     const programTime = epgVisibleTime(start, windowStart);
-    cells.push("<div class=\"epg-cell program" + (isLive ? " live" : "") + (placeholder ? " is-placeholder" : "") + "\" style=\"" + epgCellStyle(start, end, windowInfo) + "\"><button class=\"epg-play\" data-guide-focus=\"program\" data-guide-start=\"" + start + "\" data-guide-end=\"" + end + "\" data-program-detail-channel=\"" + escapeHTML(channel.id) + "\" data-program-detail=\"" + escapeHTML(program.id || "") + "\" aria-label=\"" + escapeHTML(programTime + " " + accessibleTitle) + "\"><time>" + escapeHTML(programTime) + "</time><strong>" + escapeHTML(titleParts.title) + (titleParts.live ? "<span class=\"epg-live-marker\" aria-hidden=\"true\">Live</span>" : "") + "</strong></button>" + (canSchedule ? "<button class=\"epg-schedule\" data-schedule-channel=\"" + escapeHTML(channel.id) + "\" data-schedule-program=\"" + escapeHTML(program.id || "") + "\" aria-label=\"Schedule recording\">" + icon("record") + "</button>" : "") + "</div>");
+    cells.push("<div class=\"epg-cell program" + (isLive ? " live" : "") + (placeholder ? " is-placeholder" : "") + (categoryKind ? " has-cat cat-" + categoryKind : "") + "\" style=\"" + epgCellStyle(start, end, windowInfo) + "\"><button class=\"epg-play\" data-guide-focus=\"program\" data-guide-start=\"" + start + "\" data-guide-end=\"" + end + "\" data-program-detail-channel=\"" + escapeHTML(channel.id) + "\" data-program-detail=\"" + escapeHTML(program.id || "") + "\" aria-label=\"" + escapeHTML(programTime + " " + accessibleTitle) + "\"><span class=\"epg-cell-head\"><time>" + escapeHTML(programTime) + "</time>" + guideBadgesHTML(badges, categoryKind) + "</span><strong>" + escapeHTML(titleParts.title) + "</strong></button>" + (canSchedule ? "<button class=\"epg-schedule\" data-schedule-channel=\"" + escapeHTML(channel.id) + "\" data-schedule-program=\"" + escapeHTML(program.id || "") + "\" aria-label=\"Schedule recording\">" + icon("record") + "</button>" : "") + "</div>");
     cursor = end;
   });
   if (cursor < windowEnd) cells.push(renderEPGGapCell(channel, cursor, windowEnd, windowInfo));

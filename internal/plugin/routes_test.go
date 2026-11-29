@@ -114,6 +114,43 @@ func TestHTTPRoutesServerChannelsAndGuideRoutes(t *testing.T) {
 	}
 }
 
+func TestGuideRouteCarriesProgramFlags(t *testing.T) {
+	t.Parallel()
+
+	store := cache.NewStore()
+	store.Replace(cache.Snapshot{
+		Catalog: model.CatalogState{
+			Source:   model.LiveTVSource(model.SourceModeXtream),
+			Channels: []model.Channel{{ID: "xtream:1", Name: "News HD"}},
+			Programs: []model.Program{
+				{ID: "program:1", ChannelID: "xtream:1", Title: "Flagged", StartUnix: 1700000000, IsNew: true, IsRepeat: true, IsPremiere: true, IsFlaggedLive: true},
+				{ID: "program:2", ChannelID: "xtream:1", Title: "Plain", StartUnix: 1700003600},
+			},
+		},
+	})
+	server := NewHTTPRoutesServer(store)
+	query, _ := structpb.NewStruct(map[string]any{"channel_id": "xtream:1"})
+	response, err := server.Handle(context.Background(), &pluginv1.HandleHTTPRequest{Method: "GET", Path: "/dispatcharr/guide", Query: query})
+	if err != nil || response.GetStatusCode() != 200 {
+		t.Fatalf("guide route: %v status=%d", err, response.GetStatusCode())
+	}
+	var raw struct {
+		Programs []map[string]any `json:"programs"`
+	}
+	if err := json.Unmarshal(response.GetBody(), &raw); err != nil || len(raw.Programs) != 2 {
+		t.Fatalf("decode guide payload: %v %+v", err, raw)
+	}
+	flagged, plain := raw.Programs[0], raw.Programs[1]
+	for _, key := range []string{"isNew", "isRepeat", "isPremiere", "isFlaggedLive"} {
+		if flagged[key] != true {
+			t.Fatalf("guide payload dropped %s: %+v", key, flagged)
+		}
+		if _, present := plain[key]; present {
+			t.Fatalf("guide payload invented %s on a plain programme: %+v", key, plain)
+		}
+	}
+}
+
 func TestPublicChannelsExposeHLSBufferOnlyForHLS(t *testing.T) {
 	t.Parallel()
 
@@ -1833,7 +1870,7 @@ JSON.stringify((function() {
 		return { left: Number(pieces[0]), width: Number(widthPart) };
 	});
 	const epgOverlapResolved = epgProgramCells.length >= 2 && epgProgramCells[1].left + 0.001 >= epgProgramCells[0].left + epgProgramCells[0].width;
-	const epgLiveTitleMarker = epgHTML.indexOf('class="epg-live-marker" aria-hidden="true"') !== -1 && epgHTML.indexOf('First overlapping program with a very long title Live"') !== -1;
+	const epgLiveTitleMarker = epgHTML.indexOf('class="epg-live-marker" aria-hidden="true"') !== -1 && epgHTML.indexOf('First overlapping program with a very long title (Live)"') !== -1;
 const guideStartsAtCurrentSlot = guideWindow().start === Math.floor(Math.floor(Date.now() / 1000) / 1800) * 1800;
 	const sameTitlePrograms = [
 		{ id: "same-a", channelId: "channel:argentina-sports", title: "Local News", startUnix: epgWindow.start + 7200, endUnix: epgWindow.start + 10800 },

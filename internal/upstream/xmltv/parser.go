@@ -29,7 +29,18 @@ type Programme struct {
 	Desc       string   `xml:"desc"`
 	Categories []string `xml:"category"`
 	Icon       Icon     `xml:"icon"`
+	// Presence flags: XMLTV marks these by the element existing, so a non-nil
+	// pointer means the guide supplied the flag. Live is not in the XMLTV DTD
+	// but Dispatcharr's own parser reads it, so providers do send it.
+	New             *Flag `xml:"new"`
+	PreviouslyShown *Flag `xml:"previously-shown"`
+	Premiere        *Flag `xml:"premiere"`
+	Live            *Flag `xml:"live"`
 }
+
+// Flag is an empty marker element such as <new/>. Text or attributes, as in
+// <premiere>First time on TV</premiere>, are ignored.
+type Flag struct{}
 
 type Icon struct {
 	Src string `xml:"src,attr"`

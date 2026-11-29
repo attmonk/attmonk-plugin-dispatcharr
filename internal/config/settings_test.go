@@ -423,3 +423,25 @@ func mustFindSchema(t *testing.T, schema []*ConfigSchema, key string) *ConfigSch
 	t.Fatalf("missing schema %q", key)
 	return nil
 }
+
+func TestUserConfigSchema_AcceptsGuideBadgePreferences(t *testing.T) {
+	t.Parallel()
+
+	manifest := &pluginv1.PluginManifest{UserConfigSchema: UserConfigSchema()}
+	accepted := map[string]any{
+		"guideBadges":         map[string]any{"new": false, "repeat": true, "premiere": false, "live": true},
+		"guideCategoryColors": true,
+	}
+	if err := sdkconfig.ValidateManifestUserValue(manifest, "preferences", accepted); err != nil {
+		t.Fatalf("expected guide badge preferences to satisfy the SDK user config schema: %v", err)
+	}
+	for name, value := range map[string]map[string]any{
+		"unknown badge":   {"guideBadges": map[string]any{"hd": true}},
+		"non-bool badge":  {"guideBadges": map[string]any{"new": "yes"}},
+		"non-bool colors": {"guideCategoryColors": "on"},
+	} {
+		if err := sdkconfig.ValidateManifestUserValue(manifest, "preferences", value); err == nil {
+			t.Fatalf("%s: expected the schema to reject %v", name, value)
+		}
+	}
+}

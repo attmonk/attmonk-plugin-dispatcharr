@@ -1,7 +1,35 @@
 // Part of the composed app.js bundle (order: ui_assets.go playerAppScriptParts).
 // User preferences: defaults, normalization, local app cache, Silo settings sync.
+// Guide display. Programme badges are on unless the viewer turns one off, so
+// only an explicit false is stored; category colours are opt-in.
+const guideBadgeKeys = ["new", "repeat", "premiere", "live"];
+function normalizeGuideBadges(value) {
+  const result = {};
+  guideBadgeKeys.forEach(function(key) { if (value && value[key] === false) result[key] = false; });
+  return result;
+}
+function guideBadgeEnabled(key) { return (prefs().guideBadges || {})[key] !== false; }
+function guideBadgeSettings() {
+  const settings = {};
+  guideBadgeKeys.forEach(function(key) { settings[key] = guideBadgeEnabled(key); });
+  return settings;
+}
+function guideCategoryColorsEnabled() { return prefs().guideCategoryColors === true; }
+function setGuideBadgeEnabled(key, enabled) {
+  if (guideBadgeKeys.indexOf(key) === -1 || !state.app || !state.app.preferences) return;
+  const badges = normalizeGuideBadges(state.app.preferences.guideBadges);
+  if (enabled) delete badges[key];
+  else badges[key] = false;
+  state.app.preferences.guideBadges = badges;
+  savePrefs({ quiet: true });
+}
+function setGuideCategoryColors(enabled) {
+  if (!state.app || !state.app.preferences) return;
+  state.app.preferences.guideCategoryColors = enabled === true;
+  savePrefs({ quiet: true });
+}
 function defaultPrefs() {
-  return { favorites: {}, favoriteOrder: [], autoFavorites: {}, hiddenCategories: {}, sportsFavoriteTeams: {}, sportsFavoriteTeamLabels: {}, sportsFavoriteLeagues: {}, sportsPreferredChannels: {}, sportsPreferredNetworks: {}, sportsSpoilersHidden: false, sportsPlayerSpoilersHidden: false, sportsStatsDelaySeconds: 0, sportsChannelDelays: {}, sportsSwitchMode: "off", sportsMomentsEnabled: false, sportsFavoritePlayers: {}, sportsMultiviewLayout: 4, sportsMultiviewPresets: {}, featuredEvents: {}, keywordPasses: [], recentSearches: [], recentChannels: [], continueWatching: {}, playback: { backendProxySupported: false, streamMode: "redirect", outputFormat: "ts" }, categoryParsing: { enabled: false, mode: "off", delimiter: "pipe", regex: "", output: "" }, profileSelection: { mode: "all", profileIds: [] }, customGroups: [], customGroupMemberships: {}, savedLineups: [] };
+  return { guideBadges: {}, guideCategoryColors: false, favorites: {}, favoriteOrder: [], autoFavorites: {}, hiddenCategories: {}, sportsFavoriteTeams: {}, sportsFavoriteTeamLabels: {}, sportsFavoriteLeagues: {}, sportsPreferredChannels: {}, sportsPreferredNetworks: {}, sportsSpoilersHidden: false, sportsPlayerSpoilersHidden: false, sportsStatsDelaySeconds: 0, sportsChannelDelays: {}, sportsSwitchMode: "off", sportsMomentsEnabled: false, sportsFavoritePlayers: {}, sportsMultiviewLayout: 4, sportsMultiviewPresets: {}, featuredEvents: {}, keywordPasses: [], recentSearches: [], recentChannels: [], continueWatching: {}, playback: { backendProxySupported: false, streamMode: "redirect", outputFormat: "ts" }, categoryParsing: { enabled: false, mode: "off", delimiter: "pipe", regex: "", output: "" }, profileSelection: { mode: "all", profileIds: [] }, customGroups: [], customGroupMemberships: {}, savedLineups: [] };
 }
 function prefs() { return state.app && state.app.preferences ? state.app.preferences : defaultPrefs(); }
 function availableChannelProfiles() {
@@ -221,6 +249,8 @@ function savedLineupForCategory(categoryID) {
 function mergePrefs(remote) {
   remote = Object.assign(defaultPrefs(), remote || {});
   const merged = {
+    guideBadges: normalizeGuideBadges(remote.guideBadges),
+    guideCategoryColors: remote.guideCategoryColors === true,
     favorites: Object.assign({}, remote.favorites),
     favoriteOrder: uniqueIDs(items(remote.favoriteOrder)),
     autoFavorites: Object.assign({}, remote.autoFavorites),
@@ -261,6 +291,8 @@ function normalizePreferences() {
   state.app.preferences = Object.assign(defaultPrefs(), state.app.preferences || {});
   state.app.preferences.categoryParsing = Object.assign(defaultPrefs().categoryParsing, state.app.preferences.categoryParsing || {});
   state.app.preferences.profileSelection = normalizeProfileSelection(state.app.preferences.profileSelection);
+  state.app.preferences.guideBadges = normalizeGuideBadges(state.app.preferences.guideBadges);
+  state.app.preferences.guideCategoryColors = state.app.preferences.guideCategoryColors === true;
   state.app.preferences.sportsFavoriteTeams = state.app.preferences.sportsFavoriteTeams || {};
   state.app.preferences.sportsFavoriteTeamLabels = state.app.preferences.sportsFavoriteTeamLabels || {};
   state.app.preferences.sportsFavoriteLeagues = state.app.preferences.sportsFavoriteLeagues || {};
@@ -656,7 +688,7 @@ async function persistAdminCategorySettingsInSilo(settings) {
 // state.app.preferences; every save re-reads the remote blob and applies only
 // that diff, so concurrent tabs/devices do not overwrite each other.
 const prefsSaveDebounceMs = 400;
-const prefsMapKeys = ["favorites", "autoFavorites", "hiddenCategories", "sportsFavoriteTeams", "sportsFavoriteTeamLabels", "sportsFavoriteLeagues", "sportsPreferredChannels", "sportsPreferredNetworks", "sportsChannelDelays", "sportsFavoritePlayers", "sportsMultiviewPresets", "featuredEvents", "continueWatching", "customGroupMemberships", "playback", "categoryParsing"];
+const prefsMapKeys = ["guideBadges", "favorites", "autoFavorites", "hiddenCategories", "sportsFavoriteTeams", "sportsFavoriteTeamLabels", "sportsFavoriteLeagues", "sportsPreferredChannels", "sportsPreferredNetworks", "sportsChannelDelays", "sportsFavoritePlayers", "sportsMultiviewPresets", "featuredEvents", "continueWatching", "customGroupMemberships", "playback", "categoryParsing"];
 const prefsUnionListKeys = { favoriteOrder: 0, recentSearches: 12, recentChannels: 24 };
 // `profileID` is the Silo profile state.app.preferences and the baseline were
 // loaded for; a save only ever writes into that profile's section.

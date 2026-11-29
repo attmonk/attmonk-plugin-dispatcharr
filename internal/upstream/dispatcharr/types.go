@@ -3,6 +3,7 @@ package dispatcharr
 import (
 	"bytes"
 	"strconv"
+	"strings"
 )
 
 type String string
@@ -80,6 +81,29 @@ type ProgramCustomProperties struct {
 	Categories []string       `json:"categories"`
 	Icon       String         `json:"icon"`
 	Images     []ProgramImage `json:"images"`
+	// Dispatcharr's XMLTV import sets each of these to true only when the
+	// matching element exists, and leaves the key out otherwise.
+	New             Flag `json:"new"`
+	PreviouslyShown Flag `json:"previously_shown"`
+	Premiere        Flag `json:"premiere"`
+	Live            Flag `json:"live"`
+}
+
+// Flag reads a boolean that older or customised Dispatcharr builds may send as
+// a string or number. Anything unrecognised is false, so one odd value never
+// fails the whole guide decode.
+type Flag bool
+
+func (f *Flag) UnmarshalJSON(data []byte) error {
+	value := strings.ToLower(strings.TrimSpace(string(bytes.TrimSpace(data))))
+	value = strings.Trim(value, `"`)
+	switch value {
+	case "true", "1", "yes", "y", "on":
+		*f = true
+	default:
+		*f = false
+	}
+	return nil
 }
 
 type ProgramImage struct {

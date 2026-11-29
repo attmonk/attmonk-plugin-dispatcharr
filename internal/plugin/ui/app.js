@@ -3573,6 +3573,7 @@ function renderSettings() {
   const showSourceCategorySettings = !virtualCategoriesActive();
   byId("view").innerHTML = "<div class=\"settings-stack\">"
     + (isDispatcharrDirectSource() ? "<div class=\"settings-card profile-settings-card\"><div class=\"settings-card-head\"><div><h2>Live TV profiles</h2><p>Choose which Dispatcharr profile lineups appear in your Live TV experience.</p></div><span id=\"profile-selection-summary\" class=\"profile-selection-summary\"></span></div><div id=\"profile-settings\"></div></div>" : "")
+    + guideDisplaySettingsHTML()
     + "<div class=\"settings-card custom-groups-card\"><h2>Custom groups</h2><div id=\"custom-group-settings\"></div></div>"
     + (showSourceCategorySettings ? "<div class=\"settings-card\"><h2>Hidden channel groups</h2><div id=\"settings-list\" class=\"settings-list\"></div></div>" : "")
     + "</div>";
@@ -3584,6 +3585,15 @@ function renderSettings() {
   root.innerHTML = categories.map(function(category) {
     return "<label><span>" + escapeHTML(category.name || category.sourceID) + "</span><input type=\"checkbox\" data-hide=\"" + escapeHTML(category.sourceID) + "\"" + (hiddenMap()[category.sourceID] ? " checked" : "") + "></label>";
   }).join("") || "<div class=\"empty\">No channel groups available for this connection.</div>";
+}
+function guideDisplaySettingsHTML() {
+  const rows = guideBadgeDefs.map(function(badge) {
+    const id = "guide-badge-" + badge.key;
+    return "<label for=\"" + id + "\"><span>" + escapeHTML(badge.label) + "</span><input type=\"checkbox\" id=\"" + id + "\" data-guide-badge=\"" + escapeHTML(badge.key) + "\"" + (guideBadgeEnabled(badge.key) ? " checked" : "") + "></label>";
+  }).join("");
+  return "<div class=\"settings-card guide-display-card\"><h2>Guide display</h2><p>Badges come from the guide data. Programmes on now are already highlighted.</p><div class=\"settings-list\">" + rows
+    + "<label for=\"guide-category-colors\"><span>Colour programmes by category</span><input type=\"checkbox\" id=\"guide-category-colors\" data-guide-category-colors" + (guideCategoryColorsEnabled() ? " checked" : "") + "></label>"
+    + "</div></div>";
 }
 function renderProfileSettings() {
   const root = byId("profile-settings");
@@ -4801,6 +4811,14 @@ document.addEventListener("keydown", function(event) {
   }, { passive: true });
 });
 document.addEventListener("change", function(event) {
+  if (event.target && event.target.hasAttribute("data-guide-badge")) {
+    setGuideBadgeEnabled(event.target.getAttribute("data-guide-badge"), !!event.target.checked);
+    return;
+  }
+  if (event.target && event.target.hasAttribute("data-guide-category-colors")) {
+    setGuideCategoryColors(!!event.target.checked);
+    return;
+  }
   if (event.target && event.target.hasAttribute("data-folder-group")) {
     state.folderGroupCategoryID = event.target.value || "";
     renderLivePage();

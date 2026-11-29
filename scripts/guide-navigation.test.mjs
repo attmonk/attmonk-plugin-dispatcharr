@@ -103,6 +103,7 @@ test('program and gap markup expose time boundaries for navigation', () => {
     guideWindow: () => ({start: 100, end: 300}), channelMatchesQuery: () => true,
     programsFor: () => [{id: 'test', title: 'News', startUnix: 120, endUnix: 240}],
     recordingSchedulingEnabled: () => false, guideUnavailableLabel: () => 'Unavailable',
+    guideBadgeSettings: () => ({}), guideCategoryColorsEnabled: () => false,
     timeLabel: value => String(value), escapeHTML: value => String(value), epgCellStyle: () => ''
   });
   const markup = ctx.renderEPGCells({id: 'channel'}, 0);

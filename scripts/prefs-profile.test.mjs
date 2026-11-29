@@ -29,6 +29,7 @@ function setup(remoteValues, profileID) {
     normalizeKeywordPasses: value => value || [],
     normalizeProfileSelection: value => value || {},
     normalizeSavedLineups: value => value || [],
+    normalizeGuideBadges: value => value || {},
     normalizePreferences() {},
     coreStoredValue: key => key === 'profile_id' ? (ctx.viewerProfile || '') : '',
     siloCoreURL: path => '/api/v1' + path,

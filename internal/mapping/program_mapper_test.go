@@ -3,6 +3,7 @@ package mapping
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/upstream/dispatcharr"
@@ -178,5 +179,80 @@ func TestMapXMLTVProgrammePreservesProgramIcon(t *testing.T) {
 	program := MapXMLTVProgramme("m3u:music", doc.Programmes[0])
 	if program.ImageURL != "https://images.example/festival.jpg" {
 		t.Fatalf("expected XMLTV programme artwork to survive mapping, got %q", program.ImageURL)
+	}
+}
+
+func TestMapXMLTVProgrammeCarriesGuideFlags(t *testing.T) {
+	t.Parallel()
+
+	doc, err := xmltv.Parse([]byte(`<tv>
+  <programme start="20231114221320 +0000" stop="20231114231320 +0000" channel="a">
+    <title>Flagged</title><new/><previously-shown/><premiere/><live/>
+  </programme>
+  <programme start="20231114231320 +0000" stop="20231115001320 +0000" channel="a">
+    <title>New Episode</title>
+  </programme>
+</tv>`))
+	if err != nil {
+		t.Fatalf("parse xmltv: %v", err)
+	}
+	flagged := MapXMLTVProgramme("channel:a", doc.Programmes[0])
+	if !flagged.IsNew || !flagged.IsRepeat || !flagged.IsPremiere || !flagged.IsFlaggedLive {
+		t.Fatalf("expected all four flags, got %+v", flagged)
+	}
+	plain := MapXMLTVProgramme("channel:a", doc.Programmes[1])
+	if plain.IsNew || plain.IsRepeat || plain.IsPremiere || plain.IsFlaggedLive {
+		t.Fatalf("badges must come from elements, never from a title that says New, got %+v", plain)
+	}
+}
+
+func TestMapDispatcharrProgramCarriesGuideFlags(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name, custom                        string
+		isNew, isRepeat, isPremiere, isLive bool
+	}{
+		{"all flags", `{"new":true,"previously_shown":true,"premiere":true,"live":true}`, true, true, true, true},
+		{"new only", `{"new":true,"premiere_text":"Season premiere"}`, true, false, false, false},
+		{"repeat with details", `{"previously_shown":true,"previously_shown_details":{"start":"20230101000000"}}`, false, true, false, false},
+		{"lenient values", `{"new":"true","live":1,"premiere":"no","previously_shown":null}`, true, false, false, true},
+		{"absent", `{"categories":["News"]}`, false, false, false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var upstream dispatcharr.Program
+			body := `{"id":"epg-1","title":"Show","start_time":"2026-08-25T20:00:00Z","end_time":"2026-08-25T21:00:00Z","custom_properties":` + tc.custom + `}`
+			if err := json.Unmarshal([]byte(body), &upstream); err != nil {
+				t.Fatalf("decode program: %v", err)
+			}
+			program := MapDispatcharrProgram("dispatcharr:1", upstream)
+			if program.IsNew != tc.isNew || program.IsRepeat != tc.isRepeat || program.IsPremiere != tc.isPremiere || program.IsFlaggedLive != tc.isLive {
+				t.Fatalf("flags new=%v repeat=%v premiere=%v live=%v, want %+v", program.IsNew, program.IsRepeat, program.IsPremiere, program.IsFlaggedLive, tc)
+			}
+		})
+	}
+}
+
+func TestProgramFlagsSerializeOnlyWhenSet(t *testing.T) {
+	t.Parallel()
+
+	plain, err := json.Marshal(MapXMLTVProgramme("c", xmltv.Programme{Title: "Plain", Start: "20231114221320 +0000"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"isNew", "isRepeat", "isPremiere", "isFlaggedLive"} {
+		if strings.Contains(string(plain), key) {
+			t.Fatalf("%s should be omitted when unset: %s", key, plain)
+		}
+	}
+	flagged, err := json.Marshal(MapXMLTVProgramme("c", xmltv.Programme{Title: "Flagged", Start: "20231114221320 +0000", New: &xmltv.Flag{}, PreviouslyShown: &xmltv.Flag{}, Premiere: &xmltv.Flag{}, Live: &xmltv.Flag{}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{`"isNew":true`, `"isRepeat":true`, `"isPremiere":true`, `"isFlaggedLive":true`} {
+		if !strings.Contains(string(flagged), key) {
+			t.Fatalf("missing %s: %s", key, flagged)
+		}
 	}
 }

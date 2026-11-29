@@ -23,6 +23,13 @@ type Program struct {
 	Categories []string                `json:"categories,omitempty"`
 	StartUnix  int64                   `json:"startUnix"`
 	EndUnix    int64                   `json:"endUnix"`
+	// Guide flags, set only when the EPG supplied them (XMLTV <new/>,
+	// <previously-shown/>, <premiere/>, <live/>, or the same keys in
+	// Dispatcharr's custom_properties). Never inferred from titles.
+	IsNew         bool `json:"isNew,omitempty"`
+	IsRepeat      bool `json:"isRepeat,omitempty"`
+	IsPremiere    bool `json:"isPremiere,omitempty"`
+	IsFlaggedLive bool `json:"isFlaggedLive,omitempty"`
 }
 
 func StableProgramID(identity ProgramIdentity) string {

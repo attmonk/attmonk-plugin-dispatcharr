@@ -99,3 +99,34 @@ func TestParseReaderRejectsWrongRoot(t *testing.T) {
 		t.Fatal("expected error for non-tv root")
 	}
 }
+
+func TestParseXMLTVReadsProgrammeFlagsByElementPresence(t *testing.T) {
+	t.Parallel()
+
+	doc, err := Parse([]byte(`<tv>
+  <programme start="20231114221320 +0000" stop="20231114231320 +0000" channel="a">
+    <title>Flagged</title>
+    <new/>
+    <previously-shown start="20230101000000 +0000"/>
+    <premiere>First time on TV</premiere>
+    <live/>
+  </programme>
+  <programme start="20231114231320 +0000" stop="20231115001320 +0000" channel="a">
+    <title>Plain</title>
+    <category>News</category>
+  </programme>
+</tv>`))
+	if err != nil {
+		t.Fatalf("parse xmltv: %v", err)
+	}
+	if len(doc.Programmes) != 2 {
+		t.Fatalf("expected two programmes, got %d", len(doc.Programmes))
+	}
+	flagged, plain := doc.Programmes[0], doc.Programmes[1]
+	if flagged.New == nil || flagged.PreviouslyShown == nil || flagged.Premiere == nil || flagged.Live == nil {
+		t.Fatalf("expected every flag on the flagged programme, got %+v", flagged)
+	}
+	if plain.New != nil || plain.PreviouslyShown != nil || plain.Premiere != nil || plain.Live != nil {
+		t.Fatalf("expected no flags without the elements, got %+v", plain)
+	}
+}

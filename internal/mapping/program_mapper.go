@@ -44,6 +44,11 @@ func MapXMLTVProgramme(channelID string, programme xmltv.Programme) model.Progra
 		Categories: categories,
 		StartUnix:  startUnix,
 		EndUnix:    endUnix,
+
+		IsNew:         programme.New != nil,
+		IsRepeat:      programme.PreviouslyShown != nil,
+		IsPremiere:    programme.Premiere != nil,
+		IsFlaggedLive: programme.Live != nil,
 	}
 }
 
