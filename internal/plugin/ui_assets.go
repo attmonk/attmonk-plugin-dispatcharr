@@ -25,6 +25,7 @@ var playerAppScriptParts = []string{
 	"ui/sports_following.js",
 	"ui/sports_companion.js",
 	"ui/sports.js",
+	"ui/admin_connection.js",
 	"ui/admin.js",
 	"ui/multiview.js",
 	"ui/sports_multiview.js",

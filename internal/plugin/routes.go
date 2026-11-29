@@ -22,6 +22,7 @@ import (
 	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/config"
 	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/model"
 	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/upstream/dispatcharr"
+	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/upstream/httpstatus"
 	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/upstream/xtream"
 	sharedclients "github.com/attmonk/silo-plugins/pkg/livemedia/httpclient"
 	sharedhttp "github.com/attmonk/silo-plugins/pkg/livemedia/httpclient"
@@ -1115,37 +1116,41 @@ func (s *HTTPRoutesServer) handleAdminConnection(ctx context.Context, request *p
 
 	var payload adminConnectionPayload
 	if err := json.Unmarshal(request.GetBody(), &payload); err != nil {
-		return textResponse(http.StatusBadRequest, "invalid connection payload"), nil
+		return s.respondAdminConnectionError(http.StatusBadRequest, simpleAdminError(adminCodeInvalidPayload, "The connection details couldn't be read."))
 	}
 	current, _, err := s.currentConnection()
 	if err != nil {
-		return textResponse(http.StatusInternalServerError, "could not load connection settings"), nil
+		return s.respondAdminConnectionError(http.StatusInternalServerError, simpleAdminError(adminCodeSettingsUnavailable, "Could not load the saved connection."))
 	}
 	candidate := connectionFromAdminPayload(payload, current)
 	candidate, err = config.NormalizeConnection(candidate)
 	if err != nil {
-		return textResponse(http.StatusBadRequest, err.Error()), nil
+		return s.respondAdminConnectionError(http.StatusBadRequest, classifyAdminValidationError(err))
+	}
+	if body, bad := validateAdminConnectionURLs(candidate); bad {
+		return s.respondAdminConnectionError(http.StatusBadRequest, body)
 	}
 
 	if strings.EqualFold(strings.TrimSpace(payload.Action), "test") {
 		testCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		if s.connectionTester == nil {
-			return textResponse(http.StatusServiceUnavailable, "connection testing is unavailable"), nil
+			return s.respondAdminConnectionError(http.StatusServiceUnavailable, simpleAdminError(adminCodeTestUnavailable, "Connection testing is unavailable."))
 		}
 		if err := s.connectionTester(testCtx, candidate); err != nil {
-			return textResponse(http.StatusBadGateway, "connection test failed: "+err.Error()), nil
+			status, body := classifyConnectionTestError(candidate.SourceMode, err)
+			return s.respondAdminConnectionError(status, body)
 		}
 		response := publicAdminConnection(candidate, "draft")
 		return s.respondJSON(http.StatusOK, map[string]any{"ok": true, "connection": response})
 	}
 
 	if s.connectionStorage == nil {
-		return textResponse(http.StatusServiceUnavailable, "connection storage is unavailable"), nil
+		return s.respondAdminConnectionError(http.StatusServiceUnavailable, simpleAdminError(adminCodeStorageMissing, "Connection storage is unavailable."))
 	}
 	if err := s.connectionStorage.Save(candidate); err != nil {
 		log.Printf("dispatcharr: save connection settings failed: %v", err)
-		return textResponse(http.StatusInternalServerError, "could not save connection settings"), nil
+		return s.respondAdminConnectionError(http.StatusInternalServerError, simpleAdminError(adminCodeSaveFailed, "Could not save the connection settings."))
 	}
 	if s.coordinator != nil {
 		settings := config.Settings{LiveTVEnabled: true, ChannelRefreshH: config.DefaultChannelRefreshHours, EPGRefreshH: config.DefaultEPGRefreshHours}
@@ -1261,10 +1266,10 @@ func CheckConnection(ctx context.Context, connection config.ConnectionSettings) 
 		return xtream.NewClient(connection.XtreamBaseURL, connection.XtreamUsername, connection.XtreamPassword).TestConnection(ctx)
 	case config.SourceModeM3UXMLTV:
 		if err := testConnectionURL(ctx, connection.M3UURL); err != nil {
-			return fmt.Errorf("M3U: %w", err)
+			return &connectionFieldError{field: config.FieldM3UURL, err: fmt.Errorf("M3U: %w", err)}
 		}
 		if err := testConnectionURL(ctx, connection.EPGXMLURL); err != nil {
-			return fmt.Errorf("XMLTV: %w", err)
+			return &connectionFieldError{field: config.FieldEPGXMLURL, err: fmt.Errorf("XMLTV: %w", err)}
 		}
 		return nil
 	default:
@@ -1287,7 +1292,7 @@ func testConnectionURL(ctx context.Context, target string) error {
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 400 {
-		return fmt.Errorf("unexpected status %d", response.StatusCode)
+		return httpstatus.New(response, fmt.Sprintf("unexpected status %d", response.StatusCode))
 	}
 	return nil
 }

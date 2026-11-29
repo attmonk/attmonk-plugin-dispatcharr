@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/upstream/httpstatus"
 	sharedhttp "github.com/attmonk/silo-plugins/pkg/livemedia/httpclient"
 )
 
@@ -141,7 +142,7 @@ func (c *Client) getJSON(ctx context.Context, action string, params map[string]s
 	defer response.Body.Close()
 
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return fmt.Errorf("unexpected status %d", response.StatusCode)
+		return httpstatus.New(response, fmt.Sprintf("unexpected status %d", response.StatusCode))
 	}
 
 	body, err := sharedhttp.ReadAllLimit(response.Body, sharedhttp.MaxJSONResponseBytes)

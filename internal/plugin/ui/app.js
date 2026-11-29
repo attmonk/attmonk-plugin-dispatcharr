@@ -4597,7 +4597,10 @@ document.addEventListener("click", function(event) {
     else if (action === "cancel" || action === "discard") discardAdminConnection();
     else if (action === "refresh") refreshAdminCatalog();
     else if (action === "retry-load") reloadAdminConnection();
-    else if (action === "test-saved") {
+    else if (action === "qr-choose") {
+      const picker = document.querySelector(".source-dialog [data-admin-qr-file]");
+      if (picker) picker.click();
+    } else if (action === "test-saved") {
       openAdminConnectionEditor(false);
       submitAdminConnection("test");
     } else submitAdminConnection(action);
@@ -4810,7 +4813,12 @@ document.addEventListener("keydown", function(event) {
     wakePlayerChrome();
   }, { passive: true });
 });
+document.addEventListener("paste", handleAdminQRPaste);
 document.addEventListener("change", function(event) {
+  if (event.target && event.target.hasAttribute("data-admin-qr-file")) {
+    handleAdminQRFileChoice(event.target);
+    return;
+  }
   if (event.target && event.target.hasAttribute("data-guide-badge")) {
     setGuideBadgeEnabled(event.target.getAttribute("data-guide-badge"), !!event.target.checked);
     return;

@@ -32,6 +32,8 @@ node --check internal/plugin/ui/lineup.js
 node --check internal/plugin/ui/sports_replays.js
 node --check internal/plugin/ui/app.js
 node --check internal/plugin/ui/admin.js
+node --check internal/plugin/ui/admin_connection.js
+node --test scripts/admin-connection.test.mjs
 node --test scripts/sports-guide-admin.test.mjs
 node --check internal/plugin/ui/guide.js
 node --check internal/plugin/ui/player.js

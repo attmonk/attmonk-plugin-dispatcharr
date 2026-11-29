@@ -63,40 +63,40 @@ func (s *Settings) Validate() error {
 	switch s.SourceMode {
 	case SourceModeDirectLogin:
 		if strings.TrimSpace(s.DispatcharrURL) == "" {
-			return fmt.Errorf("dispatcharr url is required")
+			return fieldError(FieldBaseURL, "dispatcharr url is required")
 		}
 		if strings.TrimSpace(s.DispatcharrUser) == "" {
-			return fmt.Errorf("dispatcharr username is required")
+			return fieldError(FieldUsername, "dispatcharr username is required")
 		}
 		if strings.TrimSpace(s.DispatcharrPass) == "" {
-			return fmt.Errorf("dispatcharr password is required")
+			return fieldError(FieldPassword, "dispatcharr password is required")
 		}
 	case SourceModeAPIKey:
 		if strings.TrimSpace(s.DispatcharrURL) == "" {
-			return fmt.Errorf("dispatcharr url is required")
+			return fieldError(FieldBaseURL, "dispatcharr url is required")
 		}
 		if strings.TrimSpace(s.DispatcharrAPIKey) == "" {
-			return fmt.Errorf("dispatcharr api key is required")
+			return fieldError(FieldAPIKey, "dispatcharr api key is required")
 		}
 	case SourceModeXtream:
 		if strings.TrimSpace(s.XtreamBaseURL) == "" {
-			return fmt.Errorf("xtream base url is required")
+			return fieldError(FieldBaseURL, "xtream base url is required")
 		}
 		if strings.TrimSpace(s.XtreamUsername) == "" {
-			return fmt.Errorf("xtream username is required")
+			return fieldError(FieldUsername, "xtream username is required")
 		}
 		if strings.TrimSpace(s.XtreamPassword) == "" {
-			return fmt.Errorf("xtream password is required")
+			return fieldError(FieldPassword, "xtream password is required")
 		}
 	case SourceModeM3UXMLTV:
 		if strings.TrimSpace(s.M3UURL) == "" {
-			return fmt.Errorf("m3u url is required")
+			return fieldError(FieldM3UURL, "m3u url is required")
 		}
 		if strings.TrimSpace(s.EPGXMLURL) == "" {
-			return fmt.Errorf("epg xml url is required")
+			return fieldError(FieldEPGXMLURL, "epg xml url is required")
 		}
 	default:
-		return fmt.Errorf("source mode is required")
+		return fieldError(FieldSourceMode, "source mode is required")
 	}
 
 	if s.ChannelRefreshH == 0 {

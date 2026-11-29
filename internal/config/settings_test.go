@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -443,5 +444,33 @@ func TestUserConfigSchema_AcceptsGuideBadgePreferences(t *testing.T) {
 		if err := sdkconfig.ValidateManifestUserValue(manifest, "preferences", value); err == nil {
 			t.Fatalf("%s: expected the schema to reject %v", name, value)
 		}
+	}
+}
+
+func TestValidateReportsTheFieldThatIsMissing(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  Settings
+		want string
+	}{
+		{"direct url", Settings{SourceMode: SourceModeDirectLogin}, FieldBaseURL},
+		{"direct username", Settings{SourceMode: SourceModeDirectLogin, DispatcharrURL: "https://d.example.com"}, FieldUsername},
+		{"direct password", Settings{SourceMode: SourceModeDirectLogin, DispatcharrURL: "https://d.example.com", DispatcharrUser: "a"}, FieldPassword},
+		{"api key", Settings{SourceMode: SourceModeAPIKey, DispatcharrURL: "https://d.example.com"}, FieldAPIKey},
+		{"xtream url", Settings{SourceMode: SourceModeXtream}, FieldBaseURL},
+		{"xtream username", Settings{SourceMode: SourceModeXtream, XtreamBaseURL: "https://x.example.com"}, FieldUsername},
+		{"xtream password", Settings{SourceMode: SourceModeXtream, XtreamBaseURL: "https://x.example.com", XtreamUsername: "u"}, FieldPassword},
+		{"m3u", Settings{SourceMode: SourceModeM3UXMLTV}, FieldM3UURL},
+		{"epg", Settings{SourceMode: SourceModeM3UXMLTV, M3UURL: "https://x.example.com/a.m3u"}, FieldEPGXMLURL},
+	}
+	for _, tc := range cases {
+		cfg := tc.cfg
+		err := cfg.Validate()
+		if err == nil || FieldOf(err) != tc.want {
+			t.Errorf("%s: want field %q, got %q (err=%v)", tc.name, tc.want, FieldOf(err), err)
+		}
+	}
+	if FieldOf(nil) != "" || FieldOf(errors.New("x")) != "" {
+		t.Error("FieldOf should be empty for non-field errors")
 	}
 }

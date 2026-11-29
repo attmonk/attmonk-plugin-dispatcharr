@@ -71,7 +71,7 @@ async function saveAdminOrganizationSettings() {
       refreshAdminStatus();
     } catch (error) {
       state.adminConnectionStatus = "error";
-      state.adminConnectionMessage = "Lineup could not be saved: " + adminErrorDetail(error);
+      state.adminConnectionMessage = "Lineup could not be saved: " + adminConnectionErrorText(error);
       failures.push(state.adminConnectionMessage);
     }
   }
@@ -202,14 +202,22 @@ function updateAdminConnectionField(field, target) {
   }
   connection[field] = target.value || "";
   state.adminConnection = connection;
-  state.adminConnectionStatus = "dirty";
-  state.adminConnectionMessage = "Unsaved source changes.";
+  if (field === "sourceMode") {
+    state.adminConnectionFieldErrors = null;
+    state.adminQRMessage = "";
+  } else clearAdminFieldError(field);
+  // A running rate-limit countdown keeps its message; the edit does not lift it.
+  const rateLimited = !!state.adminConnectionRateLimited && adminRateLimitRemaining() > 0;
+  if (!rateLimited) {
+    state.adminConnectionStatus = "dirty";
+    state.adminConnectionMessage = "Unsaved source changes.";
+  }
   if (field === "sourceMode") {
     renderAdminPage();
     return;
   }
   const message = byId("admin-connection-message");
-  if (message) {
+  if (message && !rateLimited) {
     message.classList.remove("settings-warning", "hide");
     message.textContent = state.adminConnectionMessage;
   }
@@ -277,6 +285,10 @@ function adminConnectionPayload(action) {
 }
 async function submitAdminConnection(action) {
   if (state.adminConnectionStatus === "saving" || state.adminConnectionStatus === "testing") return;
+  if (action === "test" && adminRateLimitRemaining() > 0) return;
+  state.adminConnectionFieldErrors = null;
+  // A save during a rate-limit countdown keeps the countdown: Test stays disabled with its message.
+  if (action === "test") state.adminConnectionRateLimited = false;
   state.adminConnectionStatus = action === "test" ? "testing" : "saving";
   state.adminConnectionMessage = action === "test" ? "Testing connection..." : "Saving source...";
   renderAdminPage();
@@ -304,8 +316,10 @@ async function submitAdminConnection(action) {
       refreshAdminStatus();
     }
   } catch (error) {
-    state.adminConnectionStatus = "error";
-    state.adminConnectionMessage = (action === "test" ? "Connection test failed: " : "Could not save source: ") + adminErrorDetail(error);
+    applyAdminConnectionFailure(action, error);
+    renderAdminPage();
+    focusFirstInvalidAdminField();
+    return;
   }
   renderAdminPage();
 }
@@ -385,6 +399,8 @@ function discardAdminConnection() {
   state.adminConnectionEditorStep = "connection";
   state.adminConnectionStatus = "idle";
   state.adminConnectionMessage = "";
+  state.adminConnectionFieldErrors = null;
+  state.adminQRMessage = "";
   renderAdminPage();
 }
 function openAdminConnectionEditor(create) {
@@ -393,6 +409,8 @@ function openAdminConnectionEditor(create) {
   state.adminConnectionEditorStep = "connection";
   state.adminConnectionStatus = "idle";
   state.adminConnectionMessage = "";
+  state.adminConnectionFieldErrors = null;
+  state.adminQRMessage = "";
   renderAdminPage();
   requestAnimationFrame(function() {
     const close = document.querySelector(".source-dialog .source-close");
@@ -411,18 +429,25 @@ function adminConnectionModeOptions(connection) {
     return "<button type=\"button\" data-admin-source-mode=\"" + option[0] + "\" class=\"" + (connection.sourceMode === option[0] ? "active" : "") + "\" aria-pressed=\"" + (connection.sourceMode === option[0] ? "true" : "false") + "\"><strong>" + option[1] + "</strong><span>" + option[2] + "</span></button>";
   }).join("");
 }
+// adminConnectionField renders one labelled input. Its name comes from the label
+// text only (aria-labelledby); a field-level error sits after the input and is
+// tied to it with aria-describedby.
+function adminConnectionField(key, labelHTML, inputHTML, wide) {
+  const group = state.adminConnectionFieldErrors;
+  return "<label" + (wide ? " class=\"source-field-wide\"" : "") + "><span id=\"" + adminFieldLabelID(key) + "\">" + labelHTML + "</span>" + inputHTML.replace("data-admin-connection-field=", adminFieldAttributes(group, key).trim() + " data-admin-connection-field=") + adminFieldErrorHTML(group, key) + "</label>";
+}
 function adminConnectionSecretField(connection, key, label) {
   const configured = connection.secretConfigured && !connection[key];
-  return "<label><span>" + label + (configured ? " <small>· leave blank to keep current</small>" : "") + "</span><input type=\"password\" autocomplete=\"new-password\" data-admin-connection-field=\"" + key + "\" value=\"" + escapeHTML(connection[key] || "") + "\" placeholder=\"" + (configured ? "Saved securely" : "Required") + "\"></label>";
+  return adminConnectionField(key, label + (configured ? " <small>· leave blank to keep current</small>" : ""), "<input type=\"password\" autocomplete=\"new-password\" data-admin-connection-field=\"" + key + "\" value=\"" + escapeHTML(connection[key] || "") + "\" placeholder=\"" + (configured ? "Saved securely" : "Required") + "\">", false);
 }
 function renderAdminConnectionFields(connection) {
   if (connection.sourceMode === "m3u_xmltv") {
-    return "<label class=\"source-field-wide\"><span>M3U playlist URL" + (connection.m3uConfigured && !connection.m3uUrl ? " <small>· leave blank to keep current</small>" : "") + "</span><input type=\"url\" autocomplete=\"off\" data-admin-connection-field=\"m3uUrl\" value=\"" + escapeHTML(connection.m3uUrl) + "\" placeholder=\"" + (connection.m3uConfigured ? "Saved securely" : "https://provider.example.com/playlist.m3u") + "\"></label>"
-      + "<label class=\"source-field-wide\"><span>XMLTV guide URL" + (connection.epgXmlConfigured && !connection.epgXmlUrl ? " <small>· leave blank to keep current</small>" : "") + "</span><input type=\"url\" autocomplete=\"off\" data-admin-connection-field=\"epgXmlUrl\" value=\"" + escapeHTML(connection.epgXmlUrl) + "\" placeholder=\"" + (connection.epgXmlConfigured ? "Saved securely" : "https://provider.example.com/guide.xml") + "\"></label>";
+    return adminConnectionField("m3uUrl", "M3U playlist URL" + (connection.m3uConfigured && !connection.m3uUrl ? " <small>· leave blank to keep current</small>" : ""), "<input type=\"url\" autocomplete=\"off\" data-admin-connection-field=\"m3uUrl\" value=\"" + escapeHTML(connection.m3uUrl) + "\" placeholder=\"" + (connection.m3uConfigured ? "Saved securely" : "https://provider.example.com/playlist.m3u") + "\">", true)
+      + adminConnectionField("epgXmlUrl", "XMLTV guide URL" + (connection.epgXmlConfigured && !connection.epgXmlUrl ? " <small>· leave blank to keep current</small>" : ""), "<input type=\"url\" autocomplete=\"off\" data-admin-connection-field=\"epgXmlUrl\" value=\"" + escapeHTML(connection.epgXmlUrl) + "\" placeholder=\"" + (connection.epgXmlConfigured ? "Saved securely" : "https://provider.example.com/guide.xml") + "\">", true);
   }
-  let fields = "<label class=\"source-field-wide\"><span>Server URL</span><input type=\"url\" data-admin-connection-field=\"baseUrl\" value=\"" + escapeHTML(connection.baseUrl) + "\" placeholder=\"https://dispatcharr.example.com\"></label>";
-  if (connection.sourceMode !== "api_key") fields += "<label><span>Username</span><input data-admin-connection-field=\"username\" value=\"" + escapeHTML(connection.username) + "\" autocomplete=\"off\"></label>" + adminConnectionSecretField(connection, "password", "Password");
-  if (connection.sourceMode === "api_key") fields += adminConnectionSecretField(connection, "apiKey", "Admin API key");
+  let fields = adminConnectionField("baseUrl", "Server URL", "<input type=\"url\" data-admin-connection-field=\"baseUrl\" value=\"" + escapeHTML(connection.baseUrl) + "\" placeholder=\"https://dispatcharr.example.com\">", true);
+  if (connection.sourceMode !== "api_key") fields += adminConnectionField("username", "Username", "<input data-admin-connection-field=\"username\" value=\"" + escapeHTML(connection.username) + "\" autocomplete=\"off\">", false) + adminConnectionSecretField(connection, "password", "Password");
+  if (connection.sourceMode === "api_key") fields += adminConnectionSecretField(connection, "apiKey", "Admin API key") + renderAdminQRImport(connection);
   return fields;
 }
 function renderAdminLineupFields(connection) {
@@ -465,7 +490,9 @@ function renderAdminConnectionEditor() {
   if (!state.adminConnectionEditorOpen) return "";
   const connection = normalizeAdminConnection(state.adminConnection);
   const warning = state.adminConnectionStatus === "error";
-  const message = state.adminConnectionMessage ? "<div id=\"admin-connection-message\" class=\"settings-note" + (warning ? " settings-warning" : "") + "\" role=\"status\">" + escapeHTML(state.adminConnectionMessage) + "</div>" : "<div id=\"admin-connection-message\" class=\"settings-note hide\" role=\"status\"></div>";
+  const retryRemaining = adminRateLimitRemaining();
+  const retryIn = state.adminConnectionRateLimited ? retryRemaining : 0;
+  const message = retryIn > 0 ? "<div id=\"admin-connection-message\" class=\"settings-note settings-warning\" role=\"status\">" + adminRateLimitMessageHTML(retryIn) + "</div>" : (state.adminConnectionMessage ? "<div id=\"admin-connection-message\" class=\"settings-note" + (warning ? " settings-warning" : "") + "\" role=\"status\">" + escapeHTML(state.adminConnectionMessage) + "</div>" : "<div id=\"admin-connection-message\" class=\"settings-note hide\" role=\"status\"></div>");
   const step = state.adminConnectionEditorStep;
   let content = "";
   if (step === "connection") content = "<div class=\"source-step-copy\"><h3>Connection</h3><p>Choose a login type, then enter its connection details.</p></div><div class=\"source-mode-options\">" + adminConnectionModeOptions(connection) + "</div><div class=\"source-form source-connection-fields\">" + renderAdminConnectionFields(connection) + "</div>";
@@ -477,7 +504,7 @@ function renderAdminConnectionEditor() {
     + "<button type=\"button\" data-admin-connection-step=\"connection\" class=\"" + (step === "connection" ? "active" : "") + "\"" + (step === "connection" ? " aria-current=\"step\"" : "") + ">" + icon("integrations") + "<span>Connection</span></button>"
     + "<button type=\"button\" data-admin-connection-step=\"lineup\" class=\"" + (step === "lineup" ? "active" : "") + "\"" + (step === "lineup" ? " aria-current=\"step\"" : "") + ">" + icon("guide") + "<span>Lineup</span></button></nav>"
     + "<div class=\"source-dialog-content\">" + message + content + "</div></div>"
-    + "<footer><button type=\"button\" data-admin-connection-action=\"cancel\"" + (busy ? " disabled" : "") + ">Cancel</button><button type=\"button\" class=\"admin-outline-action\" data-admin-connection-action=\"test\"" + (busy ? " disabled" : "") + ">" + icon("loader") + "<span>" + (state.adminConnectionStatus === "testing" ? "Testing" : "Test Connection") + "</span></button><button type=\"button\" class=\"admin-save\" data-admin-connection-action=\"save\"" + (busy ? " disabled" : "") + ">" + (state.adminConnectionStatus === "saving" ? "Saving" : "Save Connection") + "</button></footer></section></div>";
+    + "<footer><button type=\"button\" data-admin-connection-action=\"cancel\"" + (busy ? " disabled" : "") + ">Cancel</button><button type=\"button\" class=\"admin-outline-action\" data-admin-connection-action=\"test\"" + (busy || retryRemaining > 0 ? " disabled" : "") + ">" + icon("loader") + "<span>" + (state.adminConnectionStatus === "testing" ? "Testing" : "Test Connection") + "</span></button><button type=\"button\" class=\"admin-save\" data-admin-connection-action=\"save\"" + (busy ? " disabled" : "") + ">" + (state.adminConnectionStatus === "saving" ? "Saving" : "Save Connection") + "</button></footer></section></div>";
 }
 function renderAdminConnectionTab() {
   const connection = normalizeAdminConnection(state.savedAdminConnection);
@@ -493,7 +520,7 @@ function renderAdminConnectionTab() {
       + "<div class=\"source-user\"><span>" + escapeHTML(adminConnectionAccount(connection)) + "</span><small>" + escapeHTML(adminLineupSummary(connection)) + "</small></div>"
       + "<div class=\"source-count\"><strong>" + escapeHTML(String(status.channelCount || items(state.app && state.app.channels).length || 0)) + "</strong><small>channels</small></div>"
       + "<div class=\"source-format\"><span>" + escapeHTML(sourceModeLabel(connection.sourceMode)) + "</span><small>source</small></div>"
-      + "<span class=\"source-status enabled\">Configured</span><div class=\"source-actions\"><button type=\"button\" data-admin-connection-action=\"test-saved\">" + icon("loader") + "<span>Test</span></button><button type=\"button\" data-admin-connection-action=\"edit\">" + icon("settings") + "<span>Edit</span></button></div></div></div>";
+      + "<span class=\"source-status enabled\">Configured</span><div class=\"source-actions\"><button type=\"button\" data-admin-connection-action=\"test-saved\"" + (adminRateLimitRemaining() > 0 ? " disabled" : "") + ">" + icon("loader") + "<span>Test</span></button><button type=\"button\" data-admin-connection-action=\"edit\">" + icon("settings") + "<span>Edit</span></button></div></div></div>";
   }
   return adminStatusPanel() + loadError + message + "<div class=\"settings-card source-manager-card\"><div class=\"settings-card-head\"><div><h2>Connections</h2><p>Manage the source that powers Live TV, guide data, profiles, and playback.</p></div><span class=\"profile-selection-summary\">" + (connection.configured ? "1 connection" : (state.adminConnectionLoadError ? "Unavailable" : "Not configured")) + "</span></div>" + inventory + "</div>" + renderAdminConnectionEditor();
 }

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/upstream/httpstatus"
 	sharedhttp "github.com/attmonk/silo-plugins/pkg/livemedia/httpclient"
 )
 
@@ -381,7 +382,7 @@ func (c *Client) methodRawWithRetry(ctx context.Context, method, endpoint string
 		}
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, fmt.Errorf("unexpected status %d: %s", response.StatusCode, responseSnippet(response.Body))
+		return nil, httpstatus.New(response, fmt.Sprintf("unexpected status %d: %s", response.StatusCode, responseSnippet(response.Body)))
 	}
 	if response.StatusCode == http.StatusNoContent {
 		return nil, nil
@@ -416,7 +417,7 @@ func (c *Client) postRawWithRetry(ctx context.Context, endpoint string, body []b
 		}
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, fmt.Errorf("unexpected status %d: %s", response.StatusCode, responseSnippet(response.Body))
+		return nil, httpstatus.New(response, fmt.Sprintf("unexpected status %d: %s", response.StatusCode, responseSnippet(response.Body)))
 	}
 	return sharedhttp.ReadAllLimit(response.Body, sharedhttp.MaxJSONResponseBytes)
 }
@@ -447,7 +448,7 @@ func (c *Client) getRawWithRetry(ctx context.Context, endpoint string, allowRefr
 		}
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, fmt.Errorf("unexpected status %d", response.StatusCode)
+		return nil, httpstatus.New(response, fmt.Sprintf("unexpected status %d", response.StatusCode))
 	}
 	raw, err := sharedhttp.ReadAllLimit(response.Body, sharedhttp.MaxJSONResponseBytes)
 	if err != nil {
@@ -495,7 +496,7 @@ func (c *Client) login(ctx context.Context) error {
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return fmt.Errorf("dispatcharr login status %d: %s", response.StatusCode, responseSnippet(response.Body))
+		return httpstatus.New(response, fmt.Sprintf("dispatcharr login status %d: %s", response.StatusCode, responseSnippet(response.Body)))
 	}
 	raw, err := sharedhttp.ReadAllLimit(response.Body, sharedhttp.MaxJSONResponseBytes)
 	if err != nil {
