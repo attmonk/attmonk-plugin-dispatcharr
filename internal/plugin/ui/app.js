@@ -2910,6 +2910,8 @@ function renderLivePage() {
     const filteredChannels = channels.filter(function(channel) {
       return (!selectedGroupID || channelInSelectedCategory(channel, selectedGroupID)) && channelMatchesFolderQuery(channel);
     });
+    // The player zaps through exactly what this folder shows (playerZapChannels).
+    state.browseChannelIDs = filteredChannels.map(function(channel) { return channel.id; });
     const browseOnly = !useGroupSelector && children.length > 0;
     const guideWorkspace = !browseOnly && virtualCategoryView() === "guide";
     const childFolders = browseOnly
@@ -2932,6 +2934,7 @@ function renderLivePage() {
     return;
   }
   const filteredChannels = channels.filter(channelMatchesFolderQuery);
+  state.browseChannelIDs = filteredChannels.map(function(channel) { return channel.id; });
   byId("view").innerHTML = (state.category ? "" : categoryGrid()) + sectionHeader(categoryName(state.category) || "Channels") + folderFilterHTML("Filter visible channels") + rowCards(filteredChannels.slice(0, 24));
   if (state.category) maybeWarmGuideForChannels(filteredChannels, state.category);
 }

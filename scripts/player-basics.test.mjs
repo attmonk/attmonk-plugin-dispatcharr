@@ -6,6 +6,8 @@ import vm from 'node:vm';
 // F-3 player basics. The pure helpers sit above the "Glue" marker in
 // player_basics.js; the glue is exercised against small stubs.
 const source = fs.readFileSync(new URL('../internal/plugin/ui/player_basics.js', import.meta.url), 'utf8');
+const player = fs.readFileSync(new URL('../internal/plugin/ui/player.js', import.meta.url), 'utf8');
+const app = fs.readFileSync(new URL('../internal/plugin/ui/app.js', import.meta.url), 'utf8');
 const glueAt = source.indexOf('// 2. Glue');
 assert.ok(glueAt > 0, 'player_basics.js keeps its pure/glue marker');
 const PURE_NAMES = ['playerZapTarget', 'playerLastChannelAfterSwitch', 'playerResolveChannelNumber', 'createPlayerNumberEntry', 'playerSleepDeadline', 'playerSleepRemainingMs', 'playerSleepFormat', 'playerPlaybackKind', 'playerSpeedRequest', 'playerStreamInfo', 'playerKeyAction'];
@@ -245,6 +247,42 @@ test('glue: channel keys zap in the order of the view the player was opened from
   g.run('handlePlayerBasicsKey')(keyEvent('PageUp'));
   assert.equal(g.played.pop()[0], 'a', 'favorites order Ten, One wraps to One');
   assert.deepEqual(g.calls.visible.at(-1), [false, 'favorites']);
+});
+
+test('glue: a folder or guide zaps through exactly the channels it showed, in that order', () => {
+  const g = glue();
+  g.state.playerReturnContext = { view: 'live', zapIDs: ['c', 'a'] };
+  g.state.currentChannel = g.all[2];
+  g.run('handlePlayerBasicsKey')(keyEvent('ChannelUp'));
+  assert.equal(g.played.pop()[0], 'a', 'the folder showed Ten, One');
+  g.run('handlePlayerBasicsKey')(keyEvent('ChannelUp'));
+  assert.equal(g.played.pop()[0], 'c', 'and wraps within it, never reaching filtered-out channels');
+  g.state.playerReturnContext = { view: 'live', zapIDs: ['gone'] };
+  g.state.currentChannel = g.all[0];
+  g.run('handlePlayerBasicsKey')(keyEvent('ChannelUp'));
+  assert.equal(g.played.pop()[0], 'b', 'a snapshot of unknown channels falls back to the view order');
+});
+
+test('glue: the zap snapshot is the guide rows or the live folder list, else empty', () => {
+  const g = glue();
+  g.state.guideChannels = [g.all[1], g.all[0]];
+  assert.deepEqual([...g.run('playerZapSnapshot')('guide')], ['b', 'a'], 'the guide rows are snapshotted');
+  g.state.browseChannelIDs = ['c'];
+  assert.deepEqual([...g.run('playerZapSnapshot')('live')], ['c']);
+  assert.deepEqual([...g.run('playerZapSnapshot')('home')], [], 'views without their own list fall back');
+  g.state.browseChannelIDs = undefined;
+  assert.deepEqual([...g.run('playerZapSnapshot')('live')], [], 'no list yet means no snapshot');
+  g.state.playerReturnContext = { view: 'live', zapIDs: [] };
+  g.run('handlePlayerBasicsKey')(keyEvent('ChannelUp'));
+  assert.equal(g.played.pop()[0], 'b', 'an empty snapshot falls back to the view order');
+});
+
+test('wiring: playChannel records the zap snapshot and renderLivePage stores the displayed IDs', () => {
+  const playChannel = player.slice(player.indexOf('async function playChannel('));
+  assert.match(playChannel.slice(0, playChannel.indexOf('\n}\n')), /zapIDs: playerZapSnapshot\(state\.view\)/, 'the return context carries the snapshot');
+  const live = app.slice(app.indexOf('function renderLivePage('));
+  const body = live.slice(0, live.indexOf('\n}\n'));
+  assert.equal(body.split('state.browseChannelIDs = filteredChannels.map(').length - 1, 2, 'both the folder and the plain branch store what they display');
 });
 
 test('glue: typing in inputs and focused controls do not trigger the keys', () => {

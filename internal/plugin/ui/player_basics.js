@@ -270,7 +270,19 @@ function playerKeyAction(event, ctx) {
 // the current category and search filter in lineup order.
 function playerZapChannels() {
   const context = state.playerReturnContext;
+  // A folder or guide narrows the list further (folder filter, group picker), so use the IDs it
+  // displayed when the player opened, in that order.
+  const snapshot = context && Array.isArray(context.zapIDs) ? context.zapIDs.map(channelByID).filter(Boolean) : [];
+  if (snapshot.length) return snapshot;
   return visibleChannels(false, context && context.view === "favorites" ? "favorites" : "live");
+}
+
+// playerZapSnapshot records the channel IDs the browse view on screen displays, when it has its
+// own filtered list: the guide's rows, or a live folder's filtered channels.
+function playerZapSnapshot(view) {
+  const source = view === "guide" ? state.guideChannels : (view === "live" ? state.browseChannelIDs : null);
+  if (!Array.isArray(source)) return [];
+  return source.map(function(entry) { return entry && typeof entry === "object" ? entry.id : entry; }).filter(Boolean);
 }
 
 function playerChannelLabel(channel) {

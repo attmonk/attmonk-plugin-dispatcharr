@@ -692,7 +692,8 @@ async function playChannel(channel, options) {
       mainScrollTop: main ? main.scrollTop : 0,
       guideScrollTop: guideScroll ? guideScroll.scrollTop : 0,
       guideScrollLeft: guideScroll ? guideScroll.scrollLeft : 0,
-      launchFocus: playerLaunchFocusSelector()
+      launchFocus: playerLaunchFocusSelector(),
+      zapIDs: playerZapSnapshot(state.view)
     };
     state.playerLaunchFocus = state.playerReturnContext.launchFocus;
   }
