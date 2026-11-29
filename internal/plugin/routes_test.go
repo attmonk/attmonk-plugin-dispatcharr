@@ -2632,8 +2632,8 @@ func TestHTTPRoutesServerAppRouteWarmsUnavailableAPIKeyProfilesInBackground(t *t
 		t.Fatalf("expected app route to return immediately, got %d", response.GetStatusCode())
 	}
 	waitForStubSync(t, done)
-	if syncer.callCount() != 1 {
-		t.Fatalf("expected one background profile refresh, got %d", syncer.callCount())
+	if syncer.channelCallCount() != 1 {
+		t.Fatalf("expected one background profile refresh, got %d", syncer.channelCallCount())
 	}
 }
 
