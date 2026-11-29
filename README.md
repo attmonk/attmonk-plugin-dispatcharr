@@ -142,6 +142,13 @@ app. Optional calendar premiere shortcuts/reminders use expected metadata times,
 not confirmed regional EPG airings, and work without DVR. They require the
 ATTMonk premiere extension; ordinary playback does not.
 
+### Dispatcharr API paths used
+
+If Dispatcharr, an Xtream server or an M3U/XMLTV host sits behind an SSO proxy or reverse
+proxy, the plugin's server-side requests must get through it, and some URLs are loaded by
+browsers directly. [docs/upstream-api-paths.md](docs/upstream-api-paths.md) lists every path
+the plugin calls, with its method, authentication and purpose, for building an allow-list.
+
 ## Development and releases
 
 ```sh
