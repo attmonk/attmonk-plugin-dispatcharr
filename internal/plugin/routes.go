@@ -18,6 +18,7 @@ import (
 	"time"
 
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
+	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/app"
 	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/cache"
 	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/config"
 	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/model"
@@ -25,7 +26,6 @@ import (
 	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/upstream/httpstatus"
 	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/upstream/xtream"
 	sharedclients "github.com/attmonk/silo-plugins/pkg/livemedia/httpclient"
-	sharedhttp "github.com/attmonk/silo-plugins/pkg/livemedia/httpclient"
 	timeshift "github.com/attmonk/silo-plugins/pkg/livemedia/rewind"
 	"github.com/attmonk/silo-plugins/pkg/livemedia/transcode"
 	mediaweb "github.com/attmonk/silo-plugins/pkg/livemedia/web"
@@ -1265,10 +1265,13 @@ func CheckConnection(ctx context.Context, connection config.ConnectionSettings) 
 	case config.SourceModeXtream:
 		return xtream.NewClient(connection.XtreamBaseURL, connection.XtreamUsername, connection.XtreamPassword).TestConnection(ctx)
 	case config.SourceModeM3UXMLTV:
-		if err := testConnectionURL(ctx, connection.M3UURL); err != nil {
+		// The admin just typed these URLs, so their hosts may be on the LAN;
+		// a redirect to any other private address is still refused.
+		hosts := app.URLHosts(connection.M3UURL, connection.EPGXMLURL)
+		if err := testConnectionURL(ctx, connection.M3UURL, hosts); err != nil {
 			return &connectionFieldError{field: config.FieldM3UURL, err: fmt.Errorf("M3U: %w", err)}
 		}
-		if err := testConnectionURL(ctx, connection.EPGXMLURL); err != nil {
+		if err := testConnectionURL(ctx, connection.EPGXMLURL, hosts); err != nil {
 			return &connectionFieldError{field: config.FieldEPGXMLURL, err: fmt.Errorf("XMLTV: %w", err)}
 		}
 		return nil
@@ -1277,18 +1280,18 @@ func CheckConnection(ctx context.Context, connection config.ConnectionSettings) 
 	}
 }
 
-func testConnectionURL(ctx context.Context, target string) error {
+func testConnectionURL(ctx context.Context, target string, allowedHosts []string) error {
 	// Connection URLs can embed credentials (Xtream username/password in the
 	// path or query), so url.Error values are redacted before they reach the
 	// admin UI or logs.
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return sharedhttp.RedactErrorURL(err)
+		return app.SourceFetchError(err)
 	}
 	request.Header.Set("Range", "bytes=0-0")
-	response, err := (&http.Client{Timeout: 12 * time.Second}).Do(request)
+	response, err := app.NewSourceClient(12*time.Second, allowedHosts...).Do(request)
 	if err != nil {
-		return sharedhttp.RedactErrorURL(err)
+		return app.SourceFetchError(err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 400 {

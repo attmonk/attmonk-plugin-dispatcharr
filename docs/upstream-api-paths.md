@@ -58,11 +58,14 @@ hosts to allow and whether a stream is `redirect` or `server` mode
 allow these paths from the Silo host as well as from browsers. What the host does with that answer
 is outside this repo.
 
-**Symptoms of SSO getting in the way.** The plugin follows redirects, so a login redirect usually
-ends as an HTML page. The Dispatcharr client reports "dispatcharr returned HTML instead of JSON
-from `<endpoint>`" (`internal/upstream/dispatcharr/client.go:72`). The one exception is the
-version check, which treats an HTML answer as "unknown version" and carries on
-(`internal/app/sync.go:438`). Xtream reports a JSON decode error. Request errors drop the URL
+**Symptoms of SSO getting in the way.** The Dispatcharr and Xtream API clients follow a redirect
+only if it stays on the host you configured (same host name, ignoring case and a trailing dot). A
+login redirect on that host usually ends as an HTML page. The Dispatcharr client reports
+"dispatcharr returned HTML instead of JSON from `<endpoint>`"
+(`internal/upstream/dispatcharr/client.go:72`). The one exception is the version check, which
+treats an HTML answer as "unknown version" and carries on (`internal/app/sync.go:438`). Xtream
+reports a JSON decode error. A redirect to another host, such as an identity provider's login page,
+is refused with "redirect to a different host refused". Request errors drop the URL
 (`sharedhttp.RedactErrorURL`, for example `internal/upstream/xtream/client.go:140`), so the
 message names the endpoint, not your host.
 
@@ -98,7 +101,7 @@ credentials (see the second table).
 | `POST /api/accounts/token/refresh/` | JSON `refresh` | Direct login only. After a 401. | `internal/upstream/dispatcharr/client.go:538` |
 | `/api/accounts/users/me/` | | The admin page's "Test connection" and its save check. Also, during sync, when Dispatcharr has no channel profiles; and when the Recordings tab asks whether the account may schedule (permission level 10 or higher). | `internal/upstream/dispatcharr/client.go:47`, `:102`; `internal/plugin/routes.go:1262`, `:1264`, `:857`; `internal/app/sync.go:142` |
 | `/api/core/version/` | | Version check at the start of every catalog sync, channel refresh and guide refresh. An HTML answer is tolerated, so a proxy login page does not fail this one call. | `internal/upstream/dispatcharr/client.go:52`; `internal/app/sync.go:114`, `:435`, `:888` |
-| `/api/channels/channels/` | paginated | Channel list on every sync and guide refresh. Also each time a recording is scheduled, to find the channel's Dispatcharr ID. | `internal/upstream/dispatcharr/client.go:87`; `internal/app/sync.go:119`, `:891`; `internal/plugin/routes.go:1705` |
+| `/api/channels/channels/` | paginated | Channel list on every sync and guide refresh. Also each time a recording is scheduled, to find the channel's Dispatcharr ID. | `internal/upstream/dispatcharr/client.go:87`; `internal/app/sync.go:119`, `:891`; `internal/plugin/routes.go:1708` |
 | `/api/channels/groups/` | paginated | Channel groups (Live TV categories), on catalog sync and channel refresh. | `internal/upstream/dispatcharr/client.go:92`; `internal/app/sync.go:125` |
 | `/api/channels/profiles/` | paginated | Channel profiles, on every sync and guide refresh. API key mode fails the sync if this is refused; Direct login tolerates it unless a profile is selected. | `internal/upstream/dispatcharr/client.go:97`; `internal/app/sync.go:130`, `:895` |
 | `/api/epg/grid/` | | Guide programmes, on every catalog sync and guide refresh. | `internal/upstream/dispatcharr/client.go:109`; `internal/app/sync.go:207`, `:932` |
@@ -124,16 +127,16 @@ None of these send credentials.
 
 | Method and path | Who requests it | What it is for | Source |
 | --- | --- | --- | --- |
-| `GET /proxy/ts/stream/<channel-uuid>` | **Browser** (302 from the plugin's `/dispatcharr/stream`), or the Silo host | Live playback. The plugin may add `output_profile`, `output_format` or `output` from the viewer's request. | `internal/upstream/dispatcharr/client.go:192`; `internal/plugin/routes.go:401`, `:1941`; `internal/plugin/stream_proxy.go:88` |
+| `GET /proxy/ts/stream/<channel-uuid>` | **Browser** (302 from the plugin's `/dispatcharr/stream`), or the Silo host | Live playback. The plugin may add `output_profile`, `output_format` or `output` from the viewer's request. | `internal/upstream/dispatcharr/client.go:192`; `internal/plugin/routes.go:401`, `:1944`; `internal/plugin/stream_proxy.go:88` |
 | `GET /proxy/ts/stream/<channel-uuid>` | Plugin (server) | Relay sessions, Live Rewind and "compatible playback" (FFmpeg) fetch the stream themselves with a plain `GET`. Dispatcharr Direct and API key only for Rewind. The client refuses private addresses except your configured hosts. | `internal/plugin/media.go:15`; `internal/plugin/timeshift_routes.go:42`, `:69`; `internal/plugin/transcode_routes.go:54`, `:60` |
 | `GET /proxy/vod/movie/<movie-uuid>` | **Browser** (302 from `/dispatcharr/vod/stream`) | Movie playback. Not relayed, because the URL carries no secret. | `internal/upstream/dispatcharr/client.go:204`; `internal/plugin/routes.go:414`; `internal/plugin/stream_proxy.go:88` |
 | `GET /api/channels/logos/<logo-id>/cache/` | **Browser** | Channel logo, when Dispatcharr gives no logo URL of its own. | `internal/upstream/dispatcharr/client.go:196`; `internal/app/sync.go:178`; `internal/plugin/ui/app.js:1157` |
 | Logo, poster and programme image URLs from Dispatcharr (absolute, or a path resolved against your Dispatcharr URL) | **Browser** | Channel logos, VOD and series posters, programme art. | `internal/upstream/dispatcharr/client.go:212`; `internal/app/sync.go:178`, `:243`, `:251` |
-| `GET /api/channels/recordings/<id>/file/`, or the `output_file_url` / `file_url` Dispatcharr returns for the recording | **Browser** (new tab) | The recording's **Playback** button. | `internal/plugin/routes.go:1781`; `internal/plugin/ui/app.js:4483` |
+| `GET /api/channels/recordings/<id>/file/`, or the `output_file_url` / `file_url` Dispatcharr returns for the recording | **Browser** (new tab) | The recording's **Playback** button. | `internal/plugin/routes.go:1784`; `internal/plugin/ui/app.js:4483` |
 
 The plugin builds `/proxy/vod/series/<series-uuid>` (`internal/upstream/dispatcharr/client.go:208`)
 and stores it on each series item, but no plugin route requests it: `/dispatcharr/vod/stream`
-resolves movie items only (`internal/plugin/routes.go:1645`).
+resolves movie items only (`internal/plugin/routes.go:1648`).
 
 If a provider answers a stream request with an HLS playlist and the plugin has to relay it, the
 plugin also fetches each segment and key URL the playlist names through
@@ -157,8 +160,8 @@ so Go's default (`Go-http-client/…`) goes out (`internal/upstream/xtream/clien
 | `/player_api.php` | `…&action=get_series` | Series list. Full sync only. | `internal/upstream/xtream/client.go:80`; `internal/app/sync.go:804` |
 | `/player_api.php` | `…&action=get_short_epg&stream_id=<id>` | Guide for one channel. On a full sync with no XMLTV URL configured, the plugin makes **one request per live channel**, eight at a time, so expect thousands of calls. Skipped when under 45 seconds of the deadline remain. | `internal/upstream/xtream/client.go:86`; `internal/app/sync.go:317`, `:356`, `:388` |
 | `/xmltv.php` | `username`, `password` | Whole-provider guide, on the 6-hourly guide refresh when you set no XMLTV URL. Replaces any path prefix on your Xtream URL. If you set an XMLTV URL, that URL is used instead. | `internal/app/sync.go:1033`, `:1048`, `:1066` |
-| `/live/<username>/<password>/<stream_id>.ts` | | Live playback. Always `.ts`. The plugin relays it, because the credentials are in the path, so the browser never sees this URL. | `internal/upstream/xtream/client.go:95`; `internal/plugin/routes.go:1627`; `internal/plugin/stream_proxy.go:42`, `:98` |
-| `/movie/<username>/<password>/<stream_id>.<ext>` | | VOD playback, with `.mp4` when the provider gives no container extension. Relayed. | `internal/upstream/xtream/client.go:104`; `internal/plugin/routes.go:1657` |
+| `/live/<username>/<password>/<stream_id>.ts` | | Live playback. Always `.ts`. The plugin relays it, because the credentials are in the path, so the browser never sees this URL. | `internal/upstream/xtream/client.go:95`; `internal/plugin/routes.go:1630`; `internal/plugin/stream_proxy.go:42`, `:98` |
+| `/movie/<username>/<password>/<stream_id>.<ext>` | | VOD playback, with `.mp4` when the provider gives no container extension. Relayed. | `internal/upstream/xtream/client.go:104`; `internal/plugin/routes.go:1660` |
 
 The plugin does **not** request `/series/…` or `/timeshift/…` paths: it lists series but has no
 Xtream episode playback or catch-up. Xtream logo and poster URLs (`stream_icon`, `cover`) come from
@@ -171,14 +174,30 @@ The relay refuses a continuous MPEG-TS stream or a file over 32 MiB and answers 
 
 You supply both URLs. The plugin has no fixed paths here: it requests whatever you configured, and
 the token usually lives in that URL. Requests are plain `GET`s with no auth headers and no
-`User-Agent`. Redirects are followed. Unlike the stream relay, this fetch does not block private
-addresses.
+`User-Agent`.
+
+How the plugin makes these requests differs by client:
+
+- **M3U, XMLTV and "Test connection" fetches** use a dial-guarded client. They **ignore
+  `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`** (the plugin connects directly, because a proxy would
+  bypass the address check) and follow **at most 3 redirects**. Like the stream relay, they refuse
+  loopback, private and link-local addresses after DNS resolution, redirects included. The hosts of
+  the URLs your active source mode uses may be private, so a playlist or guide on your LAN still
+  works: the M3U and XMLTV URLs in M3U/XMLTV mode, and the XMLTV URL in Xtream mode. The stream
+  relay uses the same list, plus your Dispatcharr or Xtream server. A URL left over from another
+  mode is not exempt. A redirect from one of these hosts to any other private address is refused
+  (`internal/app/source_fetch.go`). Connection and lookup failures are reported only as
+  "connection failed" or "host not found", without the host name or the address.
+- **The Dispatcharr and Xtream API clients** keep the standard Go proxy behaviour, so they honour
+  `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`, and they may reach a private address because your
+  server is usually on the LAN. They **refuse a redirect to any host other than the configured one**
+  (`internal/upstream/samehost/samehost.go`). The redirect limit there is Go's default of 10.
 
 | Request | What it is for, and when | Source |
 | --- | --- | --- |
-| `GET <M3U URL>` | Playlist, on every catalog sync and channel refresh. Capped at 256 MiB, with a 5-minute limit. | `internal/app/service.go:90`, `:110`; `internal/app/sync.go:69` |
-| `GET <XMLTV URL>` | XMLTV guide, on every catalog sync and guide refresh. Capped at 256 MiB. Also used in Xtream mode when set. | `internal/app/service.go:140`; `internal/app/sync.go:90`, `:307`, `:1066` |
-| `GET <M3U URL>` and `GET <XMLTV URL>` with `Range: bytes=0-0` | The admin page's "Test connection" and its save check. A 2xx or 3xx answer passes, with a 12-second limit. | `internal/plugin/routes.go:1268`, `:1271`, `:1288` |
+| `GET <M3U URL>` | Playlist, on every catalog sync and channel refresh. Capped at 256 MiB, with a 5-minute limit. | `internal/app/service.go:90`, `:109`; `internal/app/sync.go:69` |
+| `GET <XMLTV URL>` | XMLTV guide, on every catalog sync and guide refresh. Capped at 256 MiB. Also used in Xtream mode when set. | `internal/app/service.go:139`; `internal/app/sync.go:90`, `:307`, `:1066` |
+| `GET <M3U URL>` and `GET <XMLTV URL>` with `Range: bytes=0-0` | The admin page's "Test connection" and its save check. A 2xx or 3xx answer passes, with a 12-second limit. The URLs typed into the form count as configured. | `internal/plugin/routes.go` (`testConnectionURL`) |
 | `GET <stream URL from the playlist>` | Live playback. Each playlist entry is an `http` or `https` URL on any host. If the URL looks credentialed (userinfo, `/user/pass/id` paths, or a `token`, `password` or similar query key), the plugin relays it; otherwise the browser is redirected to it. | `internal/upstream/m3u/parser.go:29`; `internal/plugin/stream_proxy.go:115`, `:193` |
 | `tvg-logo` URLs from the playlist and `<icon src>` URLs from the guide | **Browser** loads them directly. | `internal/upstream/m3u/parser.go:46`; `internal/upstream/xmltv/parser.go:31` |
 

@@ -24,7 +24,7 @@ func (s *Service) TestConnection(ctx context.Context, settings config.Settings) 
 		client := s.xtreamFactory(settings.XtreamBaseURL, settings.XtreamUsername, settings.XtreamPassword)
 		return testXtreamConnection(ctx, client)
 	case config.SourceModeM3UXMLTV:
-		playlistData, err := s.fetchURL(ctx, settings.M3UURL)
+		playlistData, err := s.fetchURL(withSourceHosts(ctx, settings), settings.M3UURL)
 		if err != nil {
 			return err
 		}
@@ -35,7 +35,7 @@ func (s *Service) TestConnection(ctx context.Context, settings config.Settings) 
 		if len(entries) == 0 {
 			return fmt.Errorf("no playlist entries available")
 		}
-		doc, err := s.fetchXMLTV(ctx, settings.EPGXMLURL, "", nil)
+		doc, err := s.fetchXMLTV(withSourceHosts(ctx, settings), settings.EPGXMLURL, "", nil)
 		if err != nil {
 			return err
 		}

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/upstream/httpstatus"
+	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/upstream/samehost"
 	sharedhttp "github.com/attmonk/silo-plugins/pkg/livemedia/httpclient"
 )
 
@@ -35,11 +36,11 @@ type Client struct {
 }
 
 func NewLoginClient(baseURL, username, password string) *Client {
-	return &Client{baseURL: strings.TrimRight(baseURL, "/"), username: username, password: password, http: sharedhttp.New()}
+	return &Client{baseURL: strings.TrimRight(baseURL, "/"), username: username, password: password, http: samehost.NewClient(baseURL)}
 }
 
 func NewAPIKeyClient(baseURL, apiKey string) *Client {
-	return &Client{baseURL: strings.TrimRight(baseURL, "/"), apiKey: apiKey, http: sharedhttp.New()}
+	return &Client{baseURL: strings.TrimRight(baseURL, "/"), apiKey: apiKey, http: samehost.NewClient(baseURL)}
 }
 
 func (c *Client) TestConnection(ctx context.Context) error {

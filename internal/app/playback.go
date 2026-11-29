@@ -12,7 +12,6 @@ func (s *Service) ResolvePlayback(ctx context.Context, settings config.Settings,
 	if err := settings.Validate(); err != nil {
 		return "", err
 	}
-	_ = ctx
 
 	switch settings.SourceMode {
 	case config.SourceModeXtream:
@@ -22,7 +21,7 @@ func (s *Service) ResolvePlayback(ctx context.Context, settings config.Settings,
 		}
 		return resolved, nil
 	case config.SourceModeM3UXMLTV:
-		playlistData, err := s.fetchURL(ctx, settings.M3UURL)
+		playlistData, err := s.fetchURL(withSourceHosts(ctx, settings), settings.M3UURL)
 		if err != nil {
 			return "", err
 		}

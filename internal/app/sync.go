@@ -66,7 +66,7 @@ func (s *Service) syncNow(ctx context.Context, settings config.Settings, nowUnix
 	case config.SourceModeXtream:
 		return s.syncXtream(ctx, settings, model.SourceModeXtream, nowUnix, options)
 	case config.SourceModeM3UXMLTV:
-		playlistData, err := s.fetchURL(ctx, settings.M3UURL)
+		playlistData, err := s.fetchURL(withSourceHosts(ctx, settings), settings.M3UURL)
 		if err != nil {
 			s.recordSyncFailure(ctx, nowUnix, err)
 			return err
@@ -87,7 +87,7 @@ func (s *Service) syncNow(ctx context.Context, settings config.Settings, nowUnix
 				return err
 			}
 		} else {
-			doc, err := s.fetchXMLTV(ctx, settings.EPGXMLURL, "", nil)
+			doc, err := s.fetchXMLTV(withSourceHosts(ctx, settings), settings.EPGXMLURL, "", nil)
 			if err != nil {
 				s.recordSyncFailure(ctx, nowUnix, err)
 				return err
@@ -304,7 +304,7 @@ func (s *Service) syncXtream(ctx context.Context, settings config.Settings, sour
 		}
 		content = mergePreservedContent(content, s.preservedContent(settings))
 	} else if !tightDeadline && strings.TrimSpace(settings.EPGXMLURL) != "" {
-		xmltvPrograms, err := s.xmltvProgramsForChannels(ctx, settings.EPGXMLURL, channels)
+		xmltvPrograms, err := s.xmltvProgramsForChannels(withSourceHosts(ctx, settings), settings.EPGXMLURL, channels)
 		if err != nil {
 			s.recordSyncFailure(ctx, nowUnix, err)
 			return err
@@ -1068,7 +1068,7 @@ func (s *Service) refreshEPG(ctx context.Context, settings config.Settings, nowU
 	if err != nil {
 		return err
 	}
-	doc, err := s.fetchXMLTV(ctx, rawURL, "epg", nil)
+	doc, err := s.fetchXMLTV(withSourceHosts(ctx, settings), rawURL, "epg", nil)
 	if err != nil {
 		return err
 	}

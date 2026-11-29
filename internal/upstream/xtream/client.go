@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/upstream/httpstatus"
+	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/upstream/samehost"
 	sharedhttp "github.com/attmonk/silo-plugins/pkg/livemedia/httpclient"
 )
 
@@ -26,7 +27,7 @@ func NewClient(baseURL, username, password string) *Client {
 		baseURL:  strings.TrimRight(baseURL, "/"),
 		username: username,
 		password: password,
-		http:     sharedhttp.New(),
+		http:     samehost.NewClient(baseURL),
 	}
 }
 

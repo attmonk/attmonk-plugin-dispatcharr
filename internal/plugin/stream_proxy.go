@@ -18,6 +18,7 @@ import (
 	"time"
 
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
+	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/app"
 	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/config"
 	sharedhttp "github.com/attmonk/silo-plugins/pkg/livemedia/httpclient"
 )
@@ -170,16 +171,11 @@ func configuredStreamSecrets(settings config.Settings) []string {
 	return secrets
 }
 
-// configuredStreamHosts are the admin-configured source servers; they may be
-// private LAN addresses, so the proxy's SSRF guard lets them through.
+// configuredStreamHosts are the admin-configured source servers for the active
+// source mode; they may be private LAN addresses, so the proxy's SSRF guard
+// lets them through. It is the same list the playlist and guide fetches use.
 func configuredStreamHosts(settings config.Settings) []string {
-	var hosts []string
-	for _, raw := range []string{settings.DispatcharrURL, settings.XtreamBaseURL, settings.M3UURL} {
-		if host := urlHost(raw); host != "" {
-			hosts = append(hosts, host)
-		}
-	}
-	return hosts
+	return app.SourceHosts(settings)
 }
 
 func urlHost(raw string) string {

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
+	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/app"
 	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/cache"
 	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/config"
 	"github.com/attmonk/attmonk-plugin-dispatcharr/internal/model"
@@ -4840,7 +4841,7 @@ func TestTestConnectionURLRedactsCredentialedURLErrors(t *testing.T) {
 		closedURL + "/get.php?username=demo&password=hunter2secret",
 		"http://demo:hunter2secret@[::1/get.php",
 	} {
-		err := testConnectionURL(context.Background(), target)
+		err := testConnectionURL(context.Background(), target, app.URLHosts(target))
 		if err == nil {
 			t.Fatalf("expected error for %q", target)
 		}

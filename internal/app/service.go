@@ -87,15 +87,14 @@ func NewService(deps Dependencies) *Service {
 		}
 	}
 
-	client := &http.Client{Timeout: 5 * time.Minute}
 	defaultOpen := func(ctx context.Context, rawURL string) (io.ReadCloser, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 		if err != nil {
-			return nil, sharedhttp.RedactErrorURL(err)
+			return nil, SourceFetchError(err)
 		}
-		response, err := client.Do(req)
+		response, err := NewSourceClient(5*time.Minute, sourceHostsFrom(ctx)...).Do(req)
 		if err != nil {
-			return nil, sharedhttp.RedactErrorURL(err)
+			return nil, SourceFetchError(err)
 		}
 		if response.StatusCode < 200 || response.StatusCode >= 300 {
 			_ = response.Body.Close()
