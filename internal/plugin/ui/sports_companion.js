@@ -1,5 +1,8 @@
-// Shared with Xtream. A snapshot's receipt time, never the upstream clock,
-// determines when it may be shown. Keep enough history for the maximum delay.
+// Started as a copy of Xtream's companion buffer; since S-5 this calibration is
+// Dispatcharr's own. Porting it to Xtream (roadmap S-8) must bring
+// scripts/sports-clock-calibration.test.mjs along. A snapshot's receipt time,
+// never the upstream clock, determines when it may be shown. Keep enough
+// history for the maximum delay.
 class SportsCompanionBuffer {
   constructor() {
     this.game = "";
@@ -22,31 +25,139 @@ class SportsCompanionBuffer {
       null
     );
   }
+  // Whether the feed reports periods, and whether its clock is minute-only
+  // (soccer's "67'"). Drives the calibration form.
+  clockStyle() {
+    const rows = this.snapshots.filter((x) => sportsClockParse(x.data && x.data.clock));
+    const last = rows[rows.length - 1];
+    return {
+      clock: rows.length > 0,
+      periods: rows.some((x) => Number(x.data.period) > 0),
+      coarse: !!last && sportsClockParse(last.data.clock).coarse,
+    };
+  }
+  // Matches the clock a viewer reads off their stream against when the feed
+  // first reported it. The result is the delay in seconds, or an error that
+  // leaves every setting unchanged. Works for count-down and count-up clocks
+  // alike because it only compares observed values, never assumes a direction.
   calibrate(period, clock, now) {
-    const target = sportsClockSeconds(clock);
-    if (!Number.isInteger(Number(period)) || Number(period) < 1 || target === null)
-      return {error: "Enter a period and a clock such as 8:42."};
-    const rows = this.snapshots;
+    const rows = [];
+    for (const snap of this.snapshots) {
+      const parsed = sportsClockParse(snap.data && snap.data.clock);
+      if (parsed) rows.push({at: snap.at, period: Number(snap.data.period) || 0, s: parsed.seconds, coarse: parsed.coarse});
+    }
+    if (!rows.length) return {error: "This game has no running clock to sync. Choose a delay by hand."};
+    const first = rows[0], last = rows[rows.length - 1];
+    const typed = sportsClockParse(clock, last.coarse);
+    if (!typed) return {field: "clock", error: "Enter the clock as shown on your stream: minutes and seconds such as 8:42, minutes such as 67, or stoppage time such as 45+2."};
+    const periodic = rows.some((x) => x.period > 0);
+    const p = periodic ? Number(period) : 0;
+    if (periodic && (!Number.isInteger(p) || p < 1 || p > 20))
+      return {field: "period", error: "Enter the period shown on your stream, from 1 to 20."};
+    // A minute-only feed cannot place a typed second, so compare whole minutes.
+    const target = last.coarse && !typed.coarse ? Math.floor(typed.seconds / 60) * 60 : typed.seconds;
+    // The clock's direction is whatever the feed has been doing.
+    let dir = 0;
+    for (let i = 1; i < rows.length; i++)
+      if (rows[i].period === rows[i - 1].period && rows[i].s !== rows[i - 1].s) dir = rows[i].s < rows[i - 1].s ? -1 : 1;
+    // Positive when x is later in the game than ref.
+    const progress = (x, ref) => dir < 0 ? ref - x : x - ref;
+    if ((dir < 0 && target > SPORTS_CLOCK_MAX_COUNTDOWN) || (dir > 0 && target > SPORTS_CLOCK_MAX_COUNTUP))
+      return {field: "clock", error: "That clock is longer than a period of this game. Check it against your stream."};
+    // Use the observation BEFORE the entered clock. Interpolating game time
+    // through stoppages could show a score before it reaches the video.
+    const found = (before) => {
+      const delay = Math.ceil((now - before.at) / 1000);
+      if (delay > SPORTS_COMPANION_MAX_DELAY)
+        return {error: "Your stream is more than " + SPORTS_COMPANION_MAX_DELAY / 60 + " minutes behind live, which is longer than the longest delay. Choose the longest delay by hand if you accept some early updates."};
+      return {delay: sportsCompanionClampDelay(delay)};
+    };
+    const jump = last.coarse ? 150 : 90;
     for (let i = 1; i < rows.length; i++) {
       const before = rows[i - 1], after = rows[i];
-      if (Number(before.data.period) !== Number(period) || Number(after.data.period) !== Number(period)) continue;
-      const a = sportsClockSeconds(before.data.clock), b = sportsClockSeconds(after.data.clock);
-      if (a === null || b === null || a === b || Math.abs(a - b) > 90) continue;
-      if (target < Math.min(a, b) || target > Math.max(a, b) || target === a) continue;
-      // Use the observation BEFORE the entered clock. Interpolating game time
-      // through stoppages could show a score before it reaches the video.
-      const delay = Math.ceil((now - before.at) / 1000);
-      if (delay < 0 || delay > 300) return {error: "That clock is outside the five-minute delay window."};
-      return {delay};
+      if (before.period === p && after.period === p) {
+        const a = before.s, b = after.s;
+        if (a === b || Math.abs(a - b) > jump) continue;
+        if (target < Math.min(a, b) || target > Math.max(a, b) || target === a) continue;
+        return found(before);
+      }
+      // A period boundary: the clock was in period N, then period N+1 on the
+      // next poll. A clock after the last N reading, or no later than the
+      // first N+1 reading, happened in the gap between them.
+      if (periodic && dir !== 0 && after.period === before.period + 1 && after.at - before.at <= 120000) {
+        // A count-up clock has no floor at the boundary (a typo such as 60 in a 45-minute half
+        // would match), so it must also be close to the reading: within 10 minutes after the
+        // last period-N reading, or 10 minutes before the first period-N+1 reading.
+        const near = (x, ref) => dir < 0 || Math.abs(x - ref) <= SPORTS_CLOCK_BOUNDARY_WINDOW;
+        if ((p === before.period && progress(target, before.s) > 0 && near(target, before.s)) || (p === after.period && progress(target, after.s) <= 0 && near(target, after.s)))
+          return found(before);
+      }
     }
+    if (periodic && p > last.period)
+      return {field: "period", error: "That period is ahead of the live game. Check the period on your stream. If it just changed, wait a few seconds for the feed to catch up."};
+    if (p === last.period && dir !== 0) {
+      const ahead = progress(target, last.s);
+      if (ahead > 0) {
+        // The feed polls every 30s and trails the broadcast, so a stream a
+        // little past the last reading is simply at live. Beyond that it is
+        // impossible.
+        if (ahead > (now - last.at) / 1000 + SPORTS_CLOCK_FEED_SLACK)
+          return {field: "clock", error: "That clock is ahead of the live game. Check the clock on your stream and try again."};
+        return found(last);
+      }
+    }
+    if (p < first.period || (p === first.period && dir !== 0 && progress(target, first.s) <= 0))
+      return {error: "That clock is older than the app has recorded for this game. Wait for more feed data and try again, or choose a delay by hand."};
     return {error: "That clock is not in the recent feed yet. Keep the game playing, then try again."};
   }
 }
+const SPORTS_COMPANION_MIN_DELAY = 0;
+const SPORTS_COMPANION_MAX_DELAY = 300;
+const SPORTS_CLOCK_MAX_COUNTDOWN = 25 * 60;
+const SPORTS_CLOCK_MAX_COUNTUP = 150 * 60;
+// Seconds the feed may trail the broadcast beyond the time since its last poll.
+const SPORTS_CLOCK_FEED_SLACK = 60;
+// How far a count-up clock may sit from the readings either side of a period boundary.
+const SPORTS_CLOCK_BOUNDARY_WINDOW = 10 * 60;
+function sportsCompanionClampDelay(seconds) {
+  const n = Math.round(Number(seconds));
+  return Number.isFinite(n)
+    ? Math.max(SPORTS_COMPANION_MIN_DELAY, Math.min(SPORTS_COMPANION_MAX_DELAY, n)) : SPORTS_COMPANION_MIN_DELAY;
+}
+// Reads a game clock as the feed reports it or a viewer types it:
+//   8:42  0:25.5  20.5   count-down or count-up, seconds under a minute
+//   67  67'              minutes (soccer); a bare number is minutes only when
+//                        minutesHint is set, otherwise it is seconds
+//   45+2  45'+2'         stoppage time, counted as 47 minutes
+// Returns {seconds, coarse} (coarse: minute resolution only) or null.
+function sportsClockParse(value, minutesHint) {
+  const raw = String(value ?? "").trim();
+  if (!raw || raw.length > 12) return null;
+  const marked = /['′’]/.test(raw);
+  const text = raw.replace(/['′’\s]/g, "");
+  const stoppage = text.match(/^(\d{1,3})\+(\d{1,2})$/);
+  if (stoppage) {
+    const base = Number(stoppage[1]), extra = Number(stoppage[2]);
+    return extra >= 1 && base >= 1 && base <= 130 ? {seconds: (base + extra) * 60, coarse: true} : null;
+  }
+  const match = text.match(/^(?:(\d{1,3}):)?(\d{1,2}(?:\.\d)?)$/);
+  if (!match) return null;
+  if (match[1] === undefined && (marked || minutesHint))
+    return /^\d{1,3}$/.test(match[2]) && Number(match[2]) <= 130 ? {seconds: Number(match[2]) * 60, coarse: true} : null;
+  if (Number(match[2]) >= 60) return null;
+  return {seconds: Number(match[1] || 0) * 60 + Number(match[2]), coarse: false};
+}
 function sportsClockSeconds(value) {
-  const text = String(value ?? "").trim();
-  const match = /^(?:(\d{1,3}):)?(\d{1,2}(?:\.\d)?)$/.exec(text);
-  if (!match || Number(match[2]) >= 60) return null;
-  return Number(match[1] || 0) * 60 + Number(match[2]);
+  const parsed = sportsClockParse(value);
+  return parsed ? parsed.seconds : null;
+}
+// Sports whose feed has no running clock. Baseball reports a constant 0:00.
+function sportsClockSportHasNoClock(event) {
+  return /baseball|softball|\bmlb\b/i.test([event && event.sportName, event && event.leagueId, event && event.leagueName].join(" "));
+}
+// Whether to offer "Sync clock" for this game.
+function sportsClockCalibrationOffered(event, buffer) {
+  return !!event && !sportsClockSportHasNoClock(event) && buffer.clockStyle().clock;
 }
 const sportsCompanion = {
   buffer: new SportsCompanionBuffer(),
@@ -60,6 +171,7 @@ const sportsCompanion = {
   team: "all",
   stale: false,
   viewer: "",
+  syncNote: "",
 };
 function sportsCompanionDelay(channelID) {
   const settings = prefs();
@@ -112,6 +224,7 @@ function startSportsCompanion() {
       sportsCompanion.lastFetch = -Infinity;
       sportsCompanion.pending = false;
       sportsCompanion.stale = false;
+      sportsCompanion.syncNote = "";
     }
     renderSportsCompanion();
     if (
@@ -184,6 +297,7 @@ function stopSportsCompanion() {
   sportsCompanion.abort = null;
   sportsCompanion.pending = false;
   sportsCompanion.stale = false;
+  sportsCompanion.syncNote = "";
   sportsCompanion.event = null;
   sportsCompanion.buffer = new SportsCompanionBuffer();
   const overlay = byId("sports-score-overlay");
@@ -204,13 +318,17 @@ function sportsCompanionMarkup(event, sample) {
   if (!choices.includes(delay)) choices.push(delay);
   let html = '<section class="sports-companion" aria-label="Game companion"><div class="companion-toolbar"><strong>Game companion</strong><label>' +
     (channelID ? "Channel delay" : "Delay") +
-    ' <select data-companion-delay aria-label="Delay game statistics">' +
+    ' <select data-companion-delay aria-label="Delay game statistics"' +
+    (event && sportsClockSportHasNoClock(event) ? ' aria-describedby="companion-clock-note"' : '') + '>' +
     (channelID ? '<option value="default"' + (!override ? " selected" : "") + '>Profile default (' + defaultDelay + 's)</option>' : "") +
     choices.sort((a, b) => a - b).map(n => '<option value="' + n + '"' +
       ((channelID ? override : true) && delay === n ? " selected" : "") + '>' +
       (n ? n + "s" : "Live") + '</option>').join("") + '</select></label>' +
-    (event && sportsCompanion.buffer.snapshots.some(row => sportsClockSeconds(row.data.clock) !== null)
-      ? '<button type="button" class="chip" data-companion-clock>Sync clock</button>' : '') + '</div>';
+    (sportsClockCalibrationOffered(event, sportsCompanion.buffer)
+      ? '<button type="button" class="chip" data-companion-clock>Sync clock</button>' : '') +
+    (event && sportsClockSportHasNoClock(event)
+      ? '<small id="companion-clock-note" class="companion-clock-note">This sport has no game clock. Choose a delay by hand.</small>' : '') +
+    (sportsCompanion.syncNote ? '<small class="companion-clock-note">' + esc(sportsCompanion.syncNote) + '</small>' : '') + '</div>';
   if (typeof renderSportsAssistControls === "function") html += renderSportsAssistControls();
   if (typeof renderSportsSplitSuggestion === "function") html += renderSportsSplitSuggestion();
   if (typeof sportsMomentsMarkup === "function") html += '<label class="companion-moments-toggle" for="sports-moments-enabled"><input id="sports-moments-enabled" type="checkbox" data-companion-moments' + (prefs().sportsMomentsEnabled ? ' checked' : '') + '>Game moments</label>';
@@ -561,6 +679,7 @@ document.addEventListener("change", function (event) {
     savePrefs(); renderSportsCompanion(); return;
   }
   if (!event.target.matches("[data-companion-delay]")) return;
+  sportsCompanion.syncNote = "";
   const id = String((state.currentChannel && state.currentChannel.id) || "");
   if (id && id !== "__proto__" && id !== "constructor" && id !== "prototype") {
     const delays = Object.assign({}, prefs().sportsChannelDelays || {});
@@ -578,19 +697,55 @@ document.addEventListener("change", function (event) {
   renderSportsCompanion();
 });
 
+// Stores a channel's delay, bounded like the delay control. False when the
+// channel id cannot be a key.
+function sportsCompanionStoreDelay(channel, seconds) {
+  if (!channel || ["__proto__", "constructor", "prototype"].includes(channel)) return false;
+  const kept = Object.entries(prefs().sportsChannelDelays || {}).filter(([key]) => key !== channel).slice(-255);
+  prefs().sportsChannelDelays = Object.fromEntries(kept.concat([[channel, sportsCompanionClampDelay(seconds)]]));
+  savePrefs();
+  return true;
+}
+// Calibrates one channel from the clock a viewer typed. Nothing is stored
+// unless it succeeds, and a changed game or profile is never trusted.
+function sportsCompanionCalibrate(channel, game, viewer, period, clock, now) {
+  if (channel !== String((state.currentChannel && state.currentChannel.id) || "") || game !== sportsEventStateID(sportsCompanion.event) || viewer !== sportsCompanionViewer())
+    return {error: "The game or profile changed. Open Sync clock again."};
+  const result = sportsCompanion.buffer.calibrate(period, clock, now);
+  if (result.error) return result;
+  if (!sportsCompanionStoreDelay(channel, result.delay)) return {error: "This channel's delay cannot be saved."};
+  sportsCompanion.syncNote = "Delay set to " + result.delay + "s from your clock.";
+  return result;
+}
+// A live region that exists before it changes, so the result is announced.
+function sportsClockAnnounce(message) {
+  let live = byId("sports-clock-live");
+  if (!live) {
+    live = document.createElement("p");
+    live.id = "sports-clock-live";
+    live.className = "sr-only";
+    live.setAttribute("role", "status");
+    live.setAttribute("aria-live", "polite");
+    document.body.appendChild(live);
+  }
+  live.textContent = "";
+  setTimeout(() => { live.textContent = message; }, 50);
+}
 function openSportsClockCalibration() {
   if (byId("sports-clock-dialog")) return;
   const channel = String((state.currentChannel && state.currentChannel.id) || "");
   const game = sportsEventStateID(sportsCompanion.event), viewer = sportsCompanionViewer();
-  if (!channel || !game) return;
+  if (!channel || !game || !sportsClockCalibrationOffered(sportsCompanion.event, sportsCompanion.buffer)) return;
+  const style = sportsCompanion.buffer.clockStyle();
   const dialog = document.createElement("dialog");
   dialog.id = "sports-clock-dialog";
   dialog.className = "sports-practice-dialog sports-clock-dialog";
   dialog.setAttribute("aria-labelledby", "sports-clock-title");
-  dialog.innerHTML = '<h2 id="sports-clock-title">Sync game clock</h2><p>Enter the period and clock shown on your video. Recent feed observations set this channel’s delay.</p>' +
+  const described = ' aria-describedby="sports-clock-help sports-clock-error"';
+  dialog.innerHTML = '<h2 id="sports-clock-title">Sync game clock</h2><p id="sports-clock-help">Type the game clock you see on your stream. The delay is set to match it.</p>' +
     '<form class="sports-clock-form" aria-labelledby="sports-clock-title" method="dialog">' +
-    '<label for="sports-clock-period">Period</label><input id="sports-clock-period" name="period" type="number" min="1" max="20" step="1" required autofocus>' +
-    '<label for="sports-clock-time">Clock (minutes:seconds)</label><input id="sports-clock-time" name="clock" type="text" maxlength="9" placeholder="8:42" required autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">' +
+    (style.periods ? '<label for="sports-clock-period">Period, quarter or half</label><input id="sports-clock-period" name="period" type="number" inputmode="numeric" min="1" max="20" step="1" required autofocus' + described + '>' : '') +
+    '<label for="sports-clock-time">Game clock</label><input id="sports-clock-time" name="clock" type="text" maxlength="12" placeholder="' + (style.coarse ? "67 or 45+2" : "8:42") + '" required autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"' + (style.periods ? "" : " autofocus") + described + '>' +
     '<p id="sports-clock-error" role="status" tabindex="-1"></p><div class="sports-practice-actions"><button type="button" data-clock-cancel>Cancel</button><button type="submit">Sync clock</button></div></form>';
   const form = dialog.querySelector("form"), error = dialog.querySelector("#sports-clock-error");
   form.querySelectorAll("input").forEach(input => input.setAttribute("aria-invalid", "false"));
@@ -602,18 +757,16 @@ function openSportsClockCalibration() {
   dialog.querySelector("[data-clock-cancel]").addEventListener("click", () => dialog.close());
   form.addEventListener("submit", event => {
     event.preventDefault();
-    let result;
-    if (channel !== String((state.currentChannel && state.currentChannel.id) || "") || game !== sportsEventStateID(sportsCompanion.event) || viewer !== sportsCompanionViewer()) {
-      result = {error: "The game or profile changed. Open Sync clock again."};
-    } else {
-      result = sportsCompanion.buffer.calibrate(form.elements.period.value, form.elements.clock.value, performance.now());
+    const result = sportsCompanionCalibrate(channel, game, viewer, form.elements.period ? form.elements.period.value : "", form.elements.clock.value, performance.now());
+    if (result.error) {
+      error.textContent = result.error;
+      const field = result.field && form.elements[result.field];
+      if (field) field.setAttribute("aria-invalid", "true");
+      error.focus();
+      return;
     }
-    if (result.error) { error.textContent = result.error; error.focus(); return; }
-    const delays = Object.entries(prefs().sportsChannelDelays || {}).filter(([key]) => key !== channel).slice(-255);
-    if (["__proto__", "constructor", "prototype"].includes(channel)) return;
-    prefs().sportsChannelDelays = Object.fromEntries(delays.concat([[channel, result.delay]]));
-    savePrefs();
     dialog.close();
+    sportsClockAnnounce("Delay set to " + result.delay + " seconds from your clock.");
     renderPlayerSportsDrawer();
     renderSportsCompanion();
   });
