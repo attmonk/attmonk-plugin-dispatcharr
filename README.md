@@ -276,7 +276,7 @@ Silo shows plugin Apps entries in the normal user sidebar when an HTTP route is 
 
 This plugin declares `/dispatcharr` that way. Admin-only plugin pages can use `navigation_kind: "admin"` with `access: "admin"`.
 
-Scheduled task cadence is not read from the plugin manifest by current Silo host builds. The plugin exposes `scheduled_task.v1` capabilities, but Silo stores active schedules in its task trigger table. Configure `plugin:<installation_id>:dispatcharr-sync` or `plugin:<installation_id>:dispatcharr-refresh-channels` with a slower catalog interval such as 24 hours, and configure `plugin:<installation_id>:dispatcharr-refresh-epg` with a shorter guide interval such as 6 hours. A startup trigger is useful for immediate cache hydration after restarts.
+The plugin declares host-owned default schedules: catalog sync at startup, channel refresh every 24 hours, and guide refresh every 6 hours. Administrator task triggers take precedence. Configure `plugin:<installation_id>:dispatcharr-sync`, `plugin:<installation_id>:dispatcharr-refresh-channels`, and `plugin:<installation_id>:dispatcharr-refresh-epg` in Silo to override those defaults. Scheduled RPCs complete only after the refresh finishes, and report provider failures and cancellation to the host.
 
 ## Optional web premiere shortcuts
 

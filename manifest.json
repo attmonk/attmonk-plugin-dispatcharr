@@ -22,19 +22,36 @@
       "type": "scheduled_task.v1",
       "id": "dispatcharr-sync",
       "display_name": "Dispatcharr catalog sync",
-      "description": "Syncs Live TV channels, guide, VOD, and series from the configured source."
+      "description": "Syncs Live TV channels, guide, VOD, and series from the configured source.",
+      "scheduled_task": {
+        "default_trigger": {
+          "type": "startup"
+        }
+      }
     },
     {
       "type": "scheduled_task.v1",
       "id": "dispatcharr-refresh-channels",
       "display_name": "Dispatcharr channel refresh",
-      "description": "Refreshes the Live TV channel lineup without rebuilding the full catalog."
+      "description": "Refreshes the Live TV channel lineup without rebuilding the full catalog.",
+      "scheduled_task": {
+        "default_trigger": {
+          "type": "interval",
+          "interval_ms": 86400000
+        }
+      }
     },
     {
       "type": "scheduled_task.v1",
       "id": "dispatcharr-refresh-epg",
       "display_name": "Dispatcharr guide refresh",
-      "description": "Refreshes guide/EPG data for the current Live TV lineup."
+      "description": "Refreshes guide/EPG data for the current Live TV lineup.",
+      "scheduled_task": {
+        "default_trigger": {
+          "type": "interval",
+          "interval_ms": 21600000
+        }
+      }
     },
     {
       "type": "http_routes.v1",
