@@ -3,7 +3,9 @@ package plugin
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
@@ -35,13 +37,12 @@ func TestScheduledTaskServerRunsSyncTask(t *testing.T) {
 	if err != nil {
 		t.Fatalf("run task: %v", err)
 	}
-	if response.GetOutput().AsMap()["status"] != "queued" {
+	if response.GetOutput().AsMap()["status"] != "completed" {
 		t.Fatalf("unexpected task output: %+v", response.GetOutput().AsMap())
 	}
 	if response.GetOutput().AsMap()["task"] != "catalog" {
 		t.Fatalf("expected catalog task output, got %+v", response.GetOutput().AsMap())
 	}
-	waitForScheduledTask(t, server)
 
 	snapshot := store.Current()
 	if len(snapshot.Catalog.Channels) != 1 || len(snapshot.Catalog.Programs) != 1 {
@@ -68,7 +69,6 @@ func TestScheduledTaskServerRunsSiloNamespacedSyncTask(t *testing.T) {
 	if _, err := server.Run(context.Background(), &pluginv1.RunScheduledTaskRequest{TaskKey: "plugin:14:dispatcharr-sync"}); err != nil {
 		t.Fatalf("run namespaced task: %v", err)
 	}
-	waitForScheduledTask(t, server)
 
 	snapshot := store.Current()
 	if len(snapshot.Catalog.Channels) != 1 || len(snapshot.Catalog.Programs) != 1 {
@@ -110,7 +110,6 @@ func TestScheduledTaskServerRunsChannelRefreshTask(t *testing.T) {
 	if response.GetOutput().AsMap()["task"] != "channels" {
 		t.Fatalf("expected channels task output, got %+v", response.GetOutput().AsMap())
 	}
-	waitForScheduledTask(t, server)
 
 	snapshot := store.Current()
 	if len(snapshot.Catalog.Channels) != 1 {
@@ -151,7 +150,6 @@ func TestScheduledTaskServerRunsEPGRefreshTask(t *testing.T) {
 	if response.GetOutput().AsMap()["task"] != "epg" {
 		t.Fatalf("expected epg task output, got %+v", response.GetOutput().AsMap())
 	}
-	waitForScheduledTask(t, server)
 
 	snapshot := store.Current()
 	if len(snapshot.Catalog.Programs) != 1 || snapshot.Catalog.Programs[0].Title != "Morning News" {
@@ -187,11 +185,8 @@ func TestScheduledTaskServerEPGRefreshKeepsGuideOnDirectFailure(t *testing.T) {
 		EPGRefreshH:     6,
 	})
 
-	if _, err := server.Run(context.Background(), &pluginv1.RunScheduledTaskRequest{TaskKey: EPGRefreshTaskKey}); err != nil {
-		t.Fatalf("queue direct EPG refresh: %v", err)
-	}
-	if err := waitForScheduledTaskResult(t, server); err == nil {
-		t.Fatal("expected background direct EPG refresh failure")
+	if _, err := server.Run(context.Background(), &pluginv1.RunScheduledTaskRequest{TaskKey: EPGRefreshTaskKey}); err == nil {
+		t.Fatal("scheduled refresh reported success after the provider failed")
 	}
 
 	snapshot := store.Current()
@@ -203,44 +198,56 @@ func TestScheduledTaskServerEPGRefreshKeepsGuideOnDirectFailure(t *testing.T) {
 	}
 }
 
-func TestScheduledTaskServerReturnsBeforeSlowRefreshCompletes(t *testing.T) {
-	t.Parallel()
-
-	target := &controlledRefreshTarget{started: make(chan RefreshOperation, 1), release: make(chan struct{})}
-	coordinator := NewRefreshCoordinator(target)
-	settings := config.Settings{SourceMode: config.SourceModeXtream, XtreamBaseURL: "https://dispatcharr.example.com", XtreamUsername: "demo", XtreamPassword: "secret", ChannelRefreshH: 24, EPGRefreshH: 6}
-	server := NewScheduledTaskServerWithCoordinator(coordinator, func() config.Settings { return settings })
-
-	startedAt := time.Now()
-	response, err := server.Run(context.Background(), &pluginv1.RunScheduledTaskRequest{TaskKey: ChannelRefreshTaskKey})
-	if err != nil {
-		t.Fatalf("queue slow channel refresh: %v", err)
+func TestScheduledTaskServerWaitsForRefreshAndHonorsCancellation(t *testing.T) {
+	for _, cancelRun := range []bool{false, true} {
+		t.Run(fmt.Sprint(cancelRun), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				target := &controlledRefreshTarget{started: make(chan RefreshOperation, 1), release: make(chan struct{})}
+				coordinator := NewRefreshCoordinator(target)
+				defer coordinator.Close()
+				settings := config.Settings{SourceMode: config.SourceModeXtream, XtreamBaseURL: "https://dispatcharr.example.com", XtreamUsername: "demo", XtreamPassword: "secret", ChannelRefreshH: 24, EPGRefreshH: 6}
+				server := NewScheduledTaskServerWithCoordinator(coordinator, func() config.Settings { return settings })
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				type outcome struct {
+					response *pluginv1.RunScheduledTaskResponse
+					err      error
+				}
+				done := make(chan outcome, 1)
+				go func() {
+					response, err := server.Run(ctx, &pluginv1.RunScheduledTaskRequest{TaskKey: ChannelRefreshTaskKey})
+					done <- outcome{response, err}
+				}()
+				if operation := <-target.started; operation != RefreshChannels {
+					t.Fatalf("operation: %s", operation)
+				}
+				synctest.Wait()
+				select {
+				case <-done:
+					t.Fatal("scheduled task returned before refresh completed")
+				default:
+				}
+				if cancelRun {
+					cancel()
+				} else {
+					close(target.release)
+				}
+				result := <-done
+				if cancelRun {
+					if !errors.Is(result.err, context.Canceled) {
+						t.Fatalf("canceled refresh: %v", result.err)
+					}
+				} else {
+					if result.err != nil {
+						t.Fatal(result.err)
+					}
+					if result.response.GetOutput().AsMap()["status"] != "completed" {
+						t.Fatalf("output: %v", result.response)
+					}
+				}
+			})
+		})
 	}
-	if elapsed := time.Since(startedAt); elapsed > 250*time.Millisecond {
-		t.Fatalf("scheduled task waited for background refresh: %s", elapsed)
-	}
-	if response.GetOutput().AsMap()["status"] != "queued" || response.GetOutput().AsMap()["jobId"] == "" {
-		t.Fatalf("unexpected queued task output: %+v", response.GetOutput().AsMap())
-	}
-	if operation := waitForRefreshOperation(t, target.started); operation != RefreshChannels {
-		t.Fatalf("expected channel refresh, got %q", operation)
-	}
-	close(target.release)
-	waitForScheduledTask(t, server)
-}
-
-func waitForScheduledTask(t *testing.T, server *ScheduledTaskServer) {
-	t.Helper()
-	if err := waitForScheduledTaskResult(t, server); err != nil {
-		t.Fatalf("background scheduled task: %v", err)
-	}
-}
-
-func waitForScheduledTaskResult(t *testing.T, server *ScheduledTaskServer) error {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	return server.coordinator.Wait(ctx)
 }
 
 type scheduledStubClient struct {
