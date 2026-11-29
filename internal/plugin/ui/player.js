@@ -104,7 +104,11 @@ function renderPlayerPage() {
     + "<button id=\"player-center-button\" class=\"player-center-button hidden\" data-player-action=\"play-toggle\" aria-label=\"Play\">" + icon("play") + "</button>"
     + "<div class=\"player-top\"><button class=\"player-exit player-icon\" data-player-action=\"back\" aria-label=\"Back to Live TV browse\">" + icon("arrow-left") + "</button>" + topActions + "</div>"
     + "<div id=\"player-error\" class=\"player-error hidden\" role=\"alert\"></div>"
-    + "<div id=\"player-toast\" class=\"player-toast\" role=\"status\"></div><div id=\"player-guide-panel\" class=\"player-guide-panel\"></div>"
+    + "<div id=\"player-toast\" class=\"player-toast\" role=\"status\"></div>"
+    + "<div id=\"player-number-entry\" class=\"player-number-entry\" role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"></div>"
+    + "<div id=\"player-stream-info\" class=\"player-stream-info hidden\" role=\"group\" aria-label=\"Stream information\"></div>"
+    + "<div id=\"player-sleep-ended\" class=\"player-error player-sleep-ended hidden\" role=\"alert\"></div>"
+    + "<div id=\"player-guide-panel\" class=\"player-guide-panel\"></div>"
     + "<div id=\"player-sports-status\" class=\"sr-only\" role=\"status\"></div><div id=\"player-sports-drawer\" class=\"player-sports-drawer\"></div>"
     + "<div class=\"player-bottom\"><div class=\"player-bottom-row\"><div class=\"player-meta\">" + playerLogoHTML(channel)
     + "<div class=\"player-kicker\">" + escapeHTML(channelName) + "</div><h2 class=\"player-title\">" + escapeHTML(title) + "</h2>"
@@ -120,6 +124,7 @@ function renderPlayerPage() {
     startPlayerSportsRefresh();
   }
   renderPlayerMoreMenu();
+  restorePlayerBasicsUI();
   updateFullscreenButton();
   // Rendering replaced the launching control; give keyboard and remote users a
   // focus point inside the player without pinning the chrome open.
@@ -492,6 +497,7 @@ function renderPlayerMoreMenu() {
     + sportsControl
     + "<button data-player-action=\"add-multiview\">" + menuIcon("multiview") + "<span>Add to multiview</span></button>"
     + "<button data-player-action=\"search-channel\">" + menuIcon("search") + "<span>Search channel</span></button>"
+    + playerBasicsMenuHTML()
     + (recent.length ? "<div class=\"player-more-separator\"></div><div class=\"player-more-kicker\">Recent channels</div>" + recent.map(function(channel) { return "<button data-channel=\"" + escapeHTML(channel.id) + "\">" + logoHTML(channel) + "<span>" + escapeHTML(channel.name || "Untitled") + "<small>" + escapeHTML(channel.categoryName || "Live TV") + "</small></span></button>"; }).join("") : "")
     + "<div class=\"player-more-separator\"></div><div class=\"player-more-kicker\">Open elsewhere</div>"
     + "<button data-player-action=\"copy-stream\">" + menuIcon("copy") + "<span>Copy stream URL</span></button>"
@@ -569,7 +575,7 @@ function updateCenterPlayButton() {
   updateTimeShiftUI();
   if (!button) return;
   const loading = !!state.playerWaiting && !video.paused;
-  const show = !state.playerErrorMessage && (loading || video.paused);
+  const show = !state.playerErrorMessage && !state.playerSleepEnded && (loading || video.paused);
   button.classList.toggle("hidden", !show);
   button.classList.toggle("loading", loading);
   button.innerHTML = loading ? icon("loader") : icon(video.paused ? "play" : "pause");
@@ -659,6 +665,8 @@ function setVideoSource(url, options) {
   setTimeout(updateSubtitlesButton, 1800);
   updateCenterPlayButton();
   applyAspectMode();
+  playerApplyPlaybackSpeed();
+  video.addEventListener("loadedmetadata", playerApplyPlaybackSpeed, listen({ once: true }));
   video.play().then(updateCenterPlayButton).catch(function() { updateCenterPlayButton(); });
 }
 
@@ -685,13 +693,19 @@ async function playChannel(channel, options) {
   stopCompatibilitySession();
   stopTimeShiftSession();
   const timeShiftAttempt = state.timeShiftAttempt;
+  if (!state.currentChannel || state.currentChannel.id !== channel.id) {
+    state.playerSpeed = 1;
+    state.playerMenuSection = "";
+  }
+  state.playerLastChannelID = playerLastChannelAfterSwitch(state.currentChannel && state.currentChannel.id, channel.id, state.playerLastChannelID);
+  state.playerSleepEnded = false;
   state.currentChannel = channel;
   state.playerSportsMode = useSportsPlayer;
   state.playerSportsOpen = useSportsPlayer;
   state.playerSportsMoreOpen = false;
   state.view = "player";
   render();
-  if (options.historyMode !== "none") commitAppRoute("push");
+  if (options.historyMode !== "none") commitAppRoute(options.historyMode === "replace" ? "replace" : "push");
   try {
     await ensurePlayerLibraries(liveRewindEnabled() && channel.streamFormat !== "hls" ? "" : channel.streamFormat);
   } catch (_) {

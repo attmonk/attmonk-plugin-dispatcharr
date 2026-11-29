@@ -39,6 +39,8 @@ node --check internal/plugin/ui/sports_hub.js
 node --test scripts/sports-replays.test.mjs
 node --test scripts/player-sports.test.mjs
 node --test scripts/player-controls.test.mjs
+node --check internal/plugin/ui/player_basics.js
+node --test scripts/player-basics.test.mjs
 node --test scripts/mytv-favorites.test.mjs
 node --test scripts/sports-display.test.mjs
 node --test scripts/sports-artwork.test.mjs

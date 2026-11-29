@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const player = fs.readFileSync(new URL('../internal/plugin/ui/player.js', import.meta.url), 'utf8');
+const playerBasics = fs.readFileSync(new URL('../internal/plugin/ui/player_basics.js', import.meta.url), 'utf8');
 const app = ['core', 'prefs', 'sports', 'admin', 'multiview', 'app'].map(name => fs.readFileSync(new URL('../internal/plugin/ui/' + name + '.js', import.meta.url), 'utf8')).join('\n');
 function node() {
   return {innerHTML: '', textContent: '', attrs: {}, classList: {toggle() {}}, setAttribute(k, v) {this.attrs[k] = v;}};
@@ -14,6 +15,7 @@ function fixture() {
   const video = nodes.player = {paused: false, ended: false, currentTime: 114, seekable: {length: 1, start: () => 0, end: () => end}, play() {this.paused = false; return Promise.resolve();}};
   const state = {timeShiftSession: {ready: true}, hls: {latestLevelDetails: {targetduration: 6}, liveSyncPosition: 114}, playerWaiting: false};
   const ctx = vm.createContext({state, document: {addEventListener() {}}, byId: id => nodes[id], icon: name => name, isRewindableChannel: () => false});
+  vm.runInContext(playerBasics, ctx); // the More menu embeds the player-basics section
   vm.runInContext(player.slice(0, player.indexOf('document.addEventListener("fullscreenchange"')), ctx);
   vm.runInContext(app.slice(app.indexOf('function timeShiftSeek('), app.indexOf('function boundedHLSBufferSeconds(')), ctx);
   return {nodes, video, state, ctx, setEnd(value) {end = value;}};
@@ -116,6 +118,7 @@ test('codec failure converts once; stop and channel changes cancel late conversi
     handlePlaybackFatalError() {}, setTimeout, clearTimeout,
     setInterval: () => 1, clearInterval() {}
   });
+  vm.runInContext(playerBasics, ctx); // the More menu embeds the player-basics section
   vm.runInContext(player.slice(0, player.indexOf('document.addEventListener("fullscreenchange"')), ctx);
   // Keep the real conversion lifecycle while excluding presentation helpers.
   ctx.setVideoSource = (url, options) => sources.push([url, options]);

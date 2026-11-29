@@ -373,16 +373,19 @@ function channelInSelectedCategory(channel, id) {
   }
   return channel.categoryId === id;
 }
-function visibleChannels(ignoreQuery) {
+// viewName overrides state.view, so the player can list the channels of the view
+// it was opened from (see playerZapChannels).
+function visibleChannels(ignoreQuery, viewName) {
+  const view = viewName || state.view;
   const hidden = hiddenMap();
   const channels = dedupeChannels(effectiveChannels(false).filter(function(channel) {
     if (channel.categoryId && hidden[channel.categoryId]) return false;
-    if (state.view !== "favorites" && state.category && !channelInSelectedCategory(channel, state.category)) return false;
+    if (view !== "favorites" && state.category && !channelInSelectedCategory(channel, state.category)) return false;
     if (!ignoreQuery && state.query && !guideChannelMatchesQuery(channel)) return false;
-    if (state.view === "favorites" && !favoriteMap()[channel.id] && !autoFavoriteMap()[channel.id]) return false;
+    if (view === "favorites" && !favoriteMap()[channel.id] && !autoFavoriteMap()[channel.id]) return false;
     return true;
   }));
-  return state.view === "favorites" ? orderedFavoriteChannels(channels) : channels;
+  return view === "favorites" ? orderedFavoriteChannels(channels) : channels;
 }
 function orderedFavoriteChannels(channels) {
   const byID = {};
@@ -705,7 +708,10 @@ function setView(view, options) {
   }
   if (view !== "player") {
     stopPlayback();
-    if (state.view === "player") stopCurrentWatch("leave_player");
+    if (state.view === "player") {
+      stopCurrentWatch("leave_player");
+      playerBasicsLeave();
+    }
   }
   if (view !== "multiview" && state.view === "multiview") stopAllMultiview("leave_multiview");
   if (view !== state.view && !options.preserveBrowseState) state.folderQuery = "";
@@ -3840,6 +3846,7 @@ function handlePlayerAction(action, button) {
   const video = byId("player");
   wakePlayerChrome();
   rememberPlayerOverlayOpener(action, button);
+  if (handlePlayerBasicsAction(action, button)) return;
   if (action === "back") {
     returnFromPlayer();
     return;
@@ -4762,6 +4769,8 @@ document.addEventListener("keydown", function(event) {
     return;
   }
   if (state.view !== "player") return;
+  // Buffered channel digits own Enter, Escape and Back until committed or cancelled.
+  if (handlePlayerNumberEntryKey(event)) return;
   if (event.key === "Escape") {
     event.preventDefault();
     if (!closeTopPlayerOverlay()) returnFromPlayer();
@@ -4769,6 +4778,7 @@ document.addEventListener("keydown", function(event) {
   }
   const tag = event.target && event.target.tagName ? event.target.tagName.toLowerCase() : "";
   if (tag === "input" || tag === "textarea" || tag === "select") return;
+  if (handlePlayerBasicsKey(event)) return;
   if (event.key === "ArrowDown" && sportsFirstPlayerActive() && !state.playerSportsOpen) {
     event.preventDefault();
     togglePlayerSports(true);

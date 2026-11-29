@@ -2350,3 +2350,25 @@ video { width: 100%; aspect-ratio: 16 / 9; background: var(--player-bg); border:
 .sports-split-controls{display:grid;gap:12px;margin-block:16px}.sports-split-controls>div,.sports-split-controls form,.sports-split-controls label,.sports-saved-splits>span{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-inline-size:0}.sports-split-controls input,.sports-split-controls select{min-block-size:44px;max-inline-size:100%;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px}.multiview-grid[data-layout="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}.multiview-grid[data-layout="4"]{grid-template-columns:repeat(2,minmax(0,1fr))}.multiview-grid.count-1{grid-template-columns:minmax(0,1fr)}@media(max-width:720px){.multiview-grid[data-layout]{grid-template-columns:minmax(0,1fr)}}
 
 .sports-split-controls{min-inline-size:0}.sports-split-controls button,.sports-followed-players button{min-block-size:44px;min-inline-size:44px;max-inline-size:100%;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);padding:8px 12px;font:inherit}.sports-followed-players li>span{min-inline-size:0;overflow-wrap:anywhere}
+
+/* Player basics (F-3): numeric channel entry, stream info, sleep-ended panel, menu options. */
+.player-number-entry { position: absolute; left: 50%; top: 18%; z-index: 3; transform: translateX(-50%); display: flex; align-items: baseline; gap: 0.85rem; max-width: calc(100vw - 2.5rem); padding: 0.6rem 1.25rem; border: 1px solid rgba(255,255,255,0.16); border-radius: 0.5rem; background: rgba(20,20,21,0.92); color: white; opacity: 0; pointer-events: none; transition: opacity 120ms ease; backdrop-filter: blur(18px); }
+.player-number-entry.show { opacity: 1; }
+.player-number-digits { font-size: clamp(2rem, 6vw, 3.5rem); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 0.06em; line-height: 1; }
+.player-number-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(255,255,255,0.72); font-size: 1rem; font-weight: 600; }
+.player-stream-info { position: absolute; left: 1.25rem; top: 4.55rem; z-index: 3; min-width: 13rem; max-width: min(20rem, calc(100vw - 2.5rem)); padding: 0.75rem 0.95rem; border: 1px solid rgba(255,255,255,0.14); border-radius: 0.5rem; background: rgba(20,20,21,0.92); color: white; font-size: 0.8rem; pointer-events: none; backdrop-filter: blur(18px); }
+.player-stream-info.hidden, .player-sleep-ended.hidden { display: none; }
+.player-stream-info strong { display: block; margin-bottom: 0.4rem; font-size: 0.82rem; }
+.player-stream-info p { margin: 0; color: rgba(255,255,255,0.68); }
+.player-stream-info dl { display: grid; gap: 0.25rem; margin: 0; }
+.player-stream-info dl > div { display: flex; justify-content: space-between; gap: 1rem; }
+.player-stream-info dt { color: rgba(255,255,255,0.62); }
+.player-stream-info dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+.player-more-options { padding: 0 0 0.25rem; }
+.player-more-options button { min-height: 40px; padding-left: 1.6rem; }
+.player-more-menu button:disabled { opacity: 0.5; cursor: default; }
+.player-more-menu button[aria-pressed="true"] > .menu-icon { color: white; }
+.player-more-menu button:focus-visible { outline: 2px solid var(--focus-ring, white); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) {
+  .player-number-entry { transition: none; }
+}
