@@ -9,6 +9,7 @@ import (
 	"time"
 
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
+	"github.com/Silo-Server/silo-plugin-sdk/pkg/pluginsdk/httproute"
 	sharedhttp "github.com/attmonk/silo-plugins/pkg/livemedia/httpclient"
 	"github.com/attmonk/silo-plugins/pkg/livemedia/transcode"
 )
@@ -16,20 +17,12 @@ import (
 // Identity comes from Silo's authenticated proxy, which strips caller-supplied
 // X-Silo-* headers before injecting the active account and validated profile.
 func transcodeOwner(request *pluginv1.HandleHTTPRequest) string {
-	user, profile := "", ""
-	for key, value := range request.GetHeaders() {
-		if strings.EqualFold(key, "X-Silo-User-Id") {
-			user = value
-		}
-		if strings.EqualFold(key, "X-Silo-Profile-Id") {
-			profile = value
-		}
-	}
-	id, err := strconv.Atoi(user)
-	if err != nil || id <= 0 {
+	viewer, signedIn := httproute.ViewerOf(request)
+	if !signedIn {
 		return ""
 	}
-	return strconv.Itoa(id) + ":" + profile
+	// Retain the account:profile key already used by active transcodes.
+	return strconv.Itoa(viewer.UserID) + ":" + headerValue(request.GetHeaders(), httproute.HeaderProfileID)
 }
 
 func (s *HTTPRoutesServer) transcodeManager() *transcode.Manager {
