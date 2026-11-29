@@ -590,7 +590,9 @@ function scheduleSportsPoll() {
   }, state.sportsPollAttempts <= 12 ? 1500 : 3000);
   return true;
 }
-function loadSports(force, preparedOnly) {
+// `quiet` is for background reads (the player's "This game" list): a failure
+// rejects instead of toasting or leaving an error on state.sports.
+function loadSports(force, preparedOnly, quiet) {
   if (!sportsEnabled()) return Promise.resolve({ events: [], leagues: [] });
   if (state.sportsLoading) return Promise.resolve(state.sports || { events: [], leagues: [] });
   if (state.sports && !force) return Promise.resolve(state.sports);
@@ -599,6 +601,7 @@ function loadSports(force, preparedOnly) {
   // Forced upstream refresh is admin-only; regular users just re-read the prepared payload.
   return getJSONWithin("/dispatcharr/api/sports" + (force && !preparedOnly && siloUserIsAdmin() ? "?refresh=1" : ""), 12000, "Sports data took too long to respond. Try again.").then(function(payload) {
     state.sports = payload || { events: [], leagues: [] };
+    state.sportsLoadedAt = Date.now();
     dropPhantomSportsFollows();
     applySportsFavoritesToPayload();
     if (state.sportsLeague) loadSportsLeagueTeams(sportsLeagueByID(state.sports, state.sportsLeague));
@@ -611,6 +614,7 @@ function loadSports(force, preparedOnly) {
     } else if (!state.sports.refreshing) stopSportsPoll(true);
     return state.sports;
   }).catch(function(error) {
+    if (quiet) throw error;
     const message = readableError(error) || "Sports couldn't load right now. Try again in a few minutes.";
     if (!state.sports) state.sports = { events: [], leagues: [], error: message };
     else state.sports.error = message;
@@ -627,6 +631,7 @@ function loadSports(force, preparedOnly) {
     }
     if (state.view === "search") updateSearchPageResults();
     if (state.view === "player" && state.playerSportsOpen) renderPlayerSportsDrawer();
+    if (state.view === "player") playerThisGameRefreshMenu();
   });
 }
 

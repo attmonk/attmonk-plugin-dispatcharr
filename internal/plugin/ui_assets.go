@@ -30,6 +30,7 @@ var playerAppScriptParts = []string{
 	"ui/multiview.js",
 	"ui/sports_multiview.js",
 	"ui/player_basics.js",
+	"ui/player_this_game.js",
 	"ui/app.js",
 }
 

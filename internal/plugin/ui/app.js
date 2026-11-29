@@ -3857,6 +3857,7 @@ function handlePlayerAction(action, button) {
   wakePlayerChrome();
   rememberPlayerOverlayOpener(action, button);
   if (handlePlayerBasicsAction(action, button)) return;
+  if (handlePlayerThisGameAction(action, button)) return;
   if (action === "back") {
     returnFromPlayer();
     return;

@@ -1795,6 +1795,10 @@ video { width: 100%; aspect-ratio: 16 / 9; background: var(--player-bg); border:
 .player-more-menu button:hover { background: rgba(255,255,255,0.1); }
 .player-more-menu button small { display: block; margin-top: 0.12rem; color: rgba(255,255,255,0.58); font-size: 0.72rem; font-weight: 700; }
 .player-more-separator { height: 1px; background: rgba(255,255,255,0.08); margin: 0.35rem 0; }
+.player-more-menu .player-this-game-title { padding: 0 0.95rem 0.4rem; color: rgba(255,255,255,0.86); font-size: 0.82rem; font-weight: 700; overflow-wrap: anywhere; }
+/* "This game": the current row is also named in text ("Now playing") and by aria-current, never by colour alone. */
+.player-more-menu .player-this-game-row.current { background: rgba(255,255,255,0.08); box-shadow: inset 3px 0 0 var(--accent); }
+@media (forced-colors: active) { .player-more-menu .player-this-game-row.current { border-left: 3px solid Highlight; } }
 .player-bottom-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem; align-items: end; }
 .player-bottom-actions { align-self: end; gap: 0.22rem; margin-bottom: 0.15rem; padding: 0.18rem; border: 1px solid rgba(255,255,255,0.12); border-radius: 999px; background: rgba(20,20,21,0.68); box-shadow: 0 0.5rem 1.5rem rgba(0,0,0,0.24); backdrop-filter: blur(18px); }
 .player-bottom-actions .player-icon { width: 2.35rem; height: 2.35rem; border-color: transparent; background: transparent; box-shadow: none; backdrop-filter: none; }

@@ -480,14 +480,19 @@ function renderPlayerMoreMenu() {
   if (button) button.setAttribute("aria-expanded", state.moreMenuOpen ? "true" : "false");
   menu.classList.toggle("open", state.moreMenuOpen);
   updatePlayerChrome();
-  if (!state.moreMenuOpen) return;
+  if (!state.moreMenuOpen) {
+    playerThisGameMenuClosed();
+    return;
+  }
   const recent = items(prefs().recentChannels).map(channelByID).filter(Boolean).filter(function(channel) {
     return !state.currentChannel || channel.id !== state.currentChannel.id;
   }).slice(0, 3);
+  playerThisGamePrepare();
+  const thisGame = playerThisGameMenuParts();
   const sportsControl = sportsFirstPlayerActive()
     ? "<button data-player-action=\"sports\">" + menuIcon("trophy") + "<span>Sports center</span></button>"
     : "";
-  menu.innerHTML = "<div class=\"player-more-kicker\">Playback</div>"
+  menu.innerHTML = thisGame.top + "<div class=\"player-more-kicker\">Playback</div>"
     + "<button data-player-action=\"aspect\">" + menuIcon("aspect") + "<span>Aspect ratio<small>" + (state.aspectMode === "fit" ? "Fit to screen" : "Fill screen") + "</small></span></button>"
     + "<button data-player-action=\"fullscreen\">" + menuIcon(document.fullscreenElement ? "fullscreen-exit" : "fullscreen") + "<span>Fullscreen<small>" + (document.fullscreenElement ? "Exit player fullscreen" : "Fill the display") + "</small></span></button>"
     + "<button data-player-action=\"compatible-playback\">" + menuIcon("play") + "<span>Compatible playback<small>Use if video or audio will not play</small></span></button>"
@@ -501,7 +506,8 @@ function renderPlayerMoreMenu() {
     + (recent.length ? "<div class=\"player-more-separator\"></div><div class=\"player-more-kicker\">Recent channels</div>" + recent.map(function(channel) { return "<button data-channel=\"" + escapeHTML(channel.id) + "\">" + logoHTML(channel) + "<span>" + escapeHTML(channel.name || "Untitled") + "<small>" + escapeHTML(channel.categoryName || "Live TV") + "</small></span></button>"; }).join("") : "")
     + "<div class=\"player-more-separator\"></div><div class=\"player-more-kicker\">Open elsewhere</div>"
     + "<button data-player-action=\"copy-stream\">" + menuIcon("copy") + "<span>Copy stream URL</span></button>"
-    + "<button data-player-action=\"open-stream\">" + menuIcon("external") + "<span>Open stream in new tab</span></button>";
+    + "<button data-player-action=\"open-stream\">" + menuIcon("external") + "<span>Open stream in new tab</span></button>"
+    + thisGame.end;
 }
 
 function updateSubtitlesButton() {
