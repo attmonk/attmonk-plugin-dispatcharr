@@ -1,6 +1,6 @@
 {
   "plugin_id": "silo.attmonk.dispatcharr",
-  "version": "0.20.2",
+  "version": "0.20.3",
   "checksum": "__CHECKSUM__",
   "silo_api_version": "v1",
   "stay_running": true,
