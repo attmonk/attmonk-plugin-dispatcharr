@@ -1,7 +1,7 @@
 # Dispatcharr for Silo
 
 Live TV, guide browsing, sports and Dispatcharr DVR in the ATTMonk Silo fork.
-Built with Silo Plugin SDK v0.37.0. Support belongs in this ATTMonk repository;
+Built with Silo Plugin SDK v0.38.0. Support belongs in this ATTMonk repository;
 upstream Silo does not support this integration.
 
 Dispatcharr owns channels, output profiles, source health and recordings. This
