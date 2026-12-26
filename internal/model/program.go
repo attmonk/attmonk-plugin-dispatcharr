@@ -18,14 +18,15 @@ type Program struct {
 	ID         string                  `json:"id"`
 	ChannelID  string                  `json:"channelId"`
 	Title      string                  `json:"title"`
+	SubTitle   string                  `json:"subTitle,omitempty"`
 	Summary    string                  `json:"summary,omitempty"`
 	ImageURL   string                  `json:"imageUrl,omitempty"`
 	Categories []string                `json:"categories,omitempty"`
 	StartUnix  int64                   `json:"startUnix"`
 	EndUnix    int64                   `json:"endUnix"`
 	// Guide flags, set only when the EPG supplied them (XMLTV <new/>,
-	// <previously-shown/>, <premiere/>, <live/>, or the same keys in
-	// Dispatcharr's custom_properties). Never inferred from titles.
+	// <previously-shown/>, <premiere/>, <live/>, or the matching fields in
+	// Dispatcharr's grid and custom_properties). Never inferred from titles.
 	IsNew         bool `json:"isNew,omitempty"`
 	IsRepeat      bool `json:"isRepeat,omitempty"`
 	IsPremiere    bool `json:"isPremiere,omitempty"`

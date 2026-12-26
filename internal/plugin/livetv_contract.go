@@ -165,12 +165,16 @@ type livetvProgram struct {
 	ID         string                  `json:"id"`
 	ChannelID  string                  `json:"channelId"`
 	Title      string                  `json:"title"`
+	SubTitle   string                  `json:"subTitle,omitempty"`
 	Summary    string                  `json:"summary"`
 	StartUnix  int64                   `json:"startUnix"`
 	EndUnix    int64                   `json:"endUnix"`
 	ImageURL   string                  `json:"imageUrl"`
 	Categories []string                `json:"categories"`
 	livetvFlags
+	IsNew      bool `json:"isNew,omitempty"`
+	IsPremiere bool `json:"isPremiere,omitempty"`
+	IsRepeat   bool `json:"isRepeat,omitempty"`
 	// Featured marks a program matched to a game in the sports guide.
 	Featured bool `json:"featured"`
 }
@@ -429,12 +433,16 @@ func livetvBuildPrograms(candidates []livetvCandidate) []livetvProgram {
 			ID:          program.ID,
 			ChannelID:   program.ChannelID,
 			Title:       program.Title,
+			SubTitle:    program.SubTitle,
 			Summary:     program.Summary,
 			StartUnix:   program.StartUnix,
 			EndUnix:     program.EndUnix,
 			ImageURL:    livetvLogoURL(program.ImageURL),
 			Categories:  categories,
 			livetvFlags: candidate.flags,
+			IsNew:       program.IsNew,
+			IsPremiere:  program.IsPremiere,
+			IsRepeat:    program.IsRepeat,
 		}
 		if slot := candidate.slot; slot != nil {
 			item.Featured = true
@@ -658,6 +666,9 @@ func (c *livetvClassifier) flags(program model.Program, channel model.Channel, s
 	}
 	if sportsMatch {
 		flags.IsSports = true
+	}
+	if program.IsFlaggedLive {
+		flags.IsLive = true
 	}
 	flags.IsSeries = series && !flags.IsMovie && !flags.IsSports
 	return flags

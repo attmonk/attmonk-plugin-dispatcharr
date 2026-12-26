@@ -144,6 +144,7 @@ func (c *Client) searchProgramsEndpoint(start, end time.Time, page int) string {
 	values := url.Values{}
 	values.Set("start_after", start.UTC().Format(time.RFC3339))
 	values.Set("start_before", end.UTC().Format(time.RFC3339))
+	values.Set("fields", "id,title,sub_title,description,start_time,end_time,tvg_id,custom_properties,channels")
 	values.Set("page_size", "500")
 	values.Set("page", fmt.Sprintf("%d", page))
 	return "/api/epg/programs/search/?" + values.Encode()

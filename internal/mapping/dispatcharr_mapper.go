@@ -46,7 +46,15 @@ func MapDispatcharrVODCategory(category dispatcharr.VODCategory) model.Category 
 
 func MapDispatcharrProgram(channelID string, program dispatcharr.Program) model.Program {
 	startUnix := parseDispatcharrTime(program.StartTime.String())
-	title, categories := guideDisplayTitle(program.Title.String(), program.SubTitle.String(), append(append([]string{}, program.Categories...), program.CustomProperties.Categories...))
+	rawCategories := dedupeGuideCategories(append(append([]string{}, program.Categories...), program.CustomProperties.Categories...))
+	title, subTitle, categories := guideDisplayTitleAndSubTitle(program.Title.String(), program.SubTitle.String(), rawCategories)
+	artwork := dispatcharrProgramArtworkURL(program.CustomProperties)
+	if artwork == "" {
+		artwork = dispatcharrProgramArtworkURL(dispatcharr.ProgramCustomProperties{
+			Icon:   program.Icon,
+			Images: program.Images,
+		})
+	}
 	return model.Program{
 		ID: model.StableProgramID(model.ProgramIdentity{
 			UpstreamID: program.ID.String() + "|" + channelID,
@@ -56,16 +64,17 @@ func MapDispatcharrProgram(channelID string, program dispatcharr.Program) model.
 		}),
 		ChannelID:  channelID,
 		Title:      title,
+		SubTitle:   subTitle,
 		Summary:    program.Description.String(),
-		ImageURL:   dispatcharrProgramArtworkURL(program.CustomProperties),
+		ImageURL:   artwork,
 		Categories: categories,
 		StartUnix:  startUnix,
 		EndUnix:    parseDispatcharrTime(program.EndTime.String()),
 
-		IsNew:         bool(program.CustomProperties.New),
-		IsRepeat:      bool(program.CustomProperties.PreviouslyShown),
-		IsPremiere:    bool(program.CustomProperties.Premiere),
-		IsFlaggedLive: bool(program.CustomProperties.Live),
+		IsNew:         bool(program.CustomProperties.New) || bool(program.IsNew),
+		IsRepeat:      bool(program.CustomProperties.PreviouslyShown) || bool(program.IsPreviouslyShown),
+		IsPremiere:    bool(program.CustomProperties.Premiere) || bool(program.IsPremiere),
+		IsFlaggedLive: bool(program.CustomProperties.Live) || bool(program.IsLive),
 	}
 }
 

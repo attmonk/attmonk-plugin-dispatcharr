@@ -256,3 +256,32 @@ func TestProgramFlagsSerializeOnlyWhenSet(t *testing.T) {
 		}
 	}
 }
+
+func TestMapDispatcharrProgramReadsTopLevelGridFlagsAndSubTitle(t *testing.T) {
+	t.Parallel()
+
+	var upstream dispatcharr.Program
+	body := `{"id":"41458422","title":"Bluey","sub_title":"Sleepytime","description":"Bingo sleeps in her own bed.","start_time":"2026-12-25T06:05:00Z","end_time":"2026-12-25T06:25:00Z","tvg_id":"DisneyJuniorPacific.us","is_new":true,"is_live":true,"is_premiere":true,"is_previously_shown":true,"icon":"https://images.example/bluey.jpg"}`
+	if err := json.Unmarshal([]byte(body), &upstream); err != nil {
+		t.Fatalf("decode grid program: %v", err)
+	}
+	program := MapDispatcharrProgram("dispatcharr:kids", upstream)
+	if program.Title != "Bluey" || program.SubTitle != "Sleepytime" {
+		t.Fatalf("unexpected title/subtitle: %+v", program)
+	}
+	if program.ImageURL != "https://images.example/bluey.jpg" {
+		t.Fatalf("expected top-level icon fallback, got %q", program.ImageURL)
+	}
+	if !program.IsNew || !program.IsRepeat || !program.IsPremiere || !program.IsFlaggedLive {
+		t.Fatalf("expected top-level grid flags to map cleanly, got %+v", program)
+	}
+
+	promoted := MapDispatcharrProgram("dispatcharr:espn", dispatcharr.Program{
+		ID:       "epg-cfb",
+		Title:    "College Football",
+		SubTitle: "Michigan at Iowa",
+	})
+	if promoted.Title != "Michigan at Iowa" || promoted.SubTitle != "" {
+		t.Fatalf("promoted matchup subtitle must not duplicate into SubTitle: %+v", promoted)
+	}
+}

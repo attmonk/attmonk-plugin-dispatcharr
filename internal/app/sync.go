@@ -197,7 +197,7 @@ func (s *Service) syncDispatcharr(ctx context.Context, settings config.Settings,
 	sortChannelsByLineupNumber(channels)
 
 	programs := make([]model.Program, 0)
-	programIDs := map[string]struct{}{}
+	programIndex := map[string]int{}
 	if options.channelsOnly {
 		programs, err = s.preservedPrograms(ctx, settings, channels)
 		if err != nil {
@@ -214,14 +214,18 @@ func (s *Service) syncDispatcharr(ctx context.Context, settings config.Settings,
 			if !mapping.KeepGuideProgram(program) {
 				continue
 			}
+			if idx, exists := programIndex[program.ID]; exists {
+				programs[idx] = mergeDispatcharrProgram(programs[idx], program)
+				continue
+			}
+			programIndex[program.ID] = len(programs)
 			programs = append(programs, program)
-			programIDs[program.ID] = struct{}{}
 		}
 	}
 	if !options.channelsOnly && !tightDeadline {
 		start, end := dispatcharrGuideSearchWindow(nowUnix)
 		if upstreamPrograms, err := client.SearchPrograms(ctx, start, end); err == nil {
-			programs = appendDispatcharrSearchPrograms(client, programs, programIDs, upstreamPrograms, channelByUpstreamID)
+			programs = appendDispatcharrSearchPrograms(client, programs, programIndex, upstreamPrograms, channelByUpstreamID)
 		}
 	}
 
@@ -927,7 +931,7 @@ func (s *Service) dispatcharrGuidePrograms(ctx context.Context, settings config.
 	}
 
 	programs := make([]model.Program, 0)
-	programIDs := map[string]struct{}{}
+	programIndex := map[string]int{}
 	var guideErr error
 	if upstreamPrograms, err := client.Programs(ctx); err == nil {
 		for _, upstream := range upstreamPrograms {
@@ -939,8 +943,12 @@ func (s *Service) dispatcharrGuidePrograms(ctx context.Context, settings config.
 			if !mapping.KeepGuideProgram(program) {
 				continue
 			}
+			if idx, exists := programIndex[program.ID]; exists {
+				programs[idx] = mergeDispatcharrProgram(programs[idx], program)
+				continue
+			}
+			programIndex[program.ID] = len(programs)
 			programs = append(programs, program)
-			programIDs[program.ID] = struct{}{}
 		}
 	} else {
 		guideErr = err
@@ -949,7 +957,7 @@ func (s *Service) dispatcharrGuidePrograms(ctx context.Context, settings config.
 	if !hasTightDeadline(ctx) {
 		start, end := dispatcharrGuideSearchWindow(nowUnix)
 		if upstreamPrograms, err := client.SearchPrograms(ctx, start, end); err == nil {
-			programs = appendDispatcharrSearchPrograms(client, programs, programIDs, upstreamPrograms, channelByUpstreamID)
+			programs = appendDispatcharrSearchPrograms(client, programs, programIndex, upstreamPrograms, channelByUpstreamID)
 		} else if guideErr == nil {
 			guideErr = err
 		}
@@ -966,7 +974,7 @@ func mapDispatcharrProgram(client DispatcharrClient, channelID string, upstream 
 	return program
 }
 
-func appendDispatcharrSearchPrograms(client DispatcharrClient, programs []model.Program, programIDs map[string]struct{}, upstreamPrograms []dispatcharr.ProgramSearchResult, channelByUpstreamID map[string]string) []model.Program {
+func appendDispatcharrSearchPrograms(client DispatcharrClient, programs []model.Program, programIndex map[string]int, upstreamPrograms []dispatcharr.ProgramSearchResult, channelByUpstreamID map[string]string) []model.Program {
 	for _, upstream := range upstreamPrograms {
 		seenChannels := map[string]struct{}{}
 		for _, channel := range upstream.Channels {
@@ -979,17 +987,69 @@ func appendDispatcharrSearchPrograms(client DispatcharrClient, programs []model.
 			}
 			seenChannels[channelID] = struct{}{}
 			program := mapDispatcharrProgram(client, channelID, upstream.Program)
-			if _, exists := programIDs[program.ID]; exists {
-				continue
-			}
 			if !mapping.KeepGuideProgram(program) {
 				continue
 			}
+			if idx, exists := programIndex[program.ID]; exists {
+				programs[idx] = mergeDispatcharrProgram(programs[idx], program)
+				continue
+			}
+			programIndex[program.ID] = len(programs)
 			programs = append(programs, program)
-			programIDs[program.ID] = struct{}{}
 		}
 	}
 	return programs
+}
+
+// mergeDispatcharrProgram enriches a slim /api/epg/grid/ program with
+// metadata from /api/epg/programs/search/ (custom_properties artwork,
+// categories, and guide flags) while preserving any fields already set.
+func mergeDispatcharrProgram(existing, enriched model.Program) model.Program {
+	if existing.SubTitle == "" {
+		existing.SubTitle = enriched.SubTitle
+	}
+	if existing.Summary == "" {
+		existing.Summary = enriched.Summary
+	}
+	if existing.ImageURL == "" {
+		existing.ImageURL = enriched.ImageURL
+	}
+	if len(enriched.Categories) > 0 {
+		existing.Categories = mergeUniqueStrings(existing.Categories, enriched.Categories)
+	}
+	existing.IsNew = existing.IsNew || enriched.IsNew
+	existing.IsRepeat = existing.IsRepeat || enriched.IsRepeat
+	existing.IsPremiere = existing.IsPremiere || enriched.IsPremiere
+	existing.IsFlaggedLive = existing.IsFlaggedLive || enriched.IsFlaggedLive
+	return existing
+}
+
+func mergeUniqueStrings(existing, extra []string) []string {
+	seen := make(map[string]struct{}, len(existing)+len(extra))
+	merged := make([]string, 0, len(existing)+len(extra))
+	for _, item := range existing {
+		key := strings.ToLower(strings.TrimSpace(item))
+		if key == "" {
+			continue
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		merged = append(merged, strings.TrimSpace(item))
+	}
+	for _, item := range extra {
+		key := strings.ToLower(strings.TrimSpace(item))
+		if key == "" {
+			continue
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		merged = append(merged, strings.TrimSpace(item))
+	}
+	return merged
 }
 
 func usesDispatcharrAPI(settings config.Settings) bool {

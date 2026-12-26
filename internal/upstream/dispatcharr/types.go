@@ -66,15 +66,21 @@ type VersionInfo struct {
 }
 
 type Program struct {
-	ID               String                  `json:"id"`
-	Title            String                  `json:"title"`
-	SubTitle         String                  `json:"sub_title"`
-	Description      String                  `json:"description"`
-	TVGID            String                  `json:"tvg_id"`
-	StartTime        String                  `json:"start_time"`
-	EndTime          String                  `json:"end_time"`
-	Categories       []string                `json:"categories"`
-	CustomProperties ProgramCustomProperties `json:"custom_properties"`
+	ID                String                  `json:"id"`
+	Title             String                  `json:"title"`
+	SubTitle          String                  `json:"sub_title"`
+	Description       String                  `json:"description"`
+	TVGID             String                  `json:"tvg_id"`
+	StartTime         String                  `json:"start_time"`
+	EndTime           String                  `json:"end_time"`
+	Categories        []string                `json:"categories"`
+	Icon              String                  `json:"icon"`
+	Images            []ProgramImage          `json:"images"`
+	IsNew             Flag                    `json:"is_new"`
+	IsLive            Flag                    `json:"is_live"`
+	IsPremiere        Flag                    `json:"is_premiere"`
+	IsPreviouslyShown Flag                    `json:"is_previously_shown"`
+	CustomProperties  ProgramCustomProperties `json:"custom_properties"`
 }
 
 type ProgramCustomProperties struct {

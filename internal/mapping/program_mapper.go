@@ -34,11 +34,12 @@ func MapXtreamProgram(channelID string, listing xtream.EPGListing) model.Program
 func MapXMLTVProgramme(channelID string, programme xmltv.Programme) model.Program {
 	startUnix := parseXMLTVTime(programme.Start)
 	endUnix := parseXMLTVTime(programme.Stop)
-	title, categories := guideDisplayTitle(programme.Title, programme.SubTitle, programme.Categories)
+	title, subTitle, categories := guideDisplayTitleAndSubTitle(programme.Title, programme.SubTitle, programme.Categories)
 	return model.Program{
 		ID:         model.StableProgramID(model.ProgramIdentity{ChannelID: channelID, Title: title, StartUnix: startUnix}),
 		ChannelID:  channelID,
 		Title:      title,
+		SubTitle:   subTitle,
 		Summary:    programme.Desc,
 		ImageURL:   programme.Icon.Src,
 		Categories: categories,
@@ -69,12 +70,47 @@ var genericSportsGuideTitles = map[string]struct{}{
 	"postgame": {}, "post-game": {}, "post game": {},
 }
 
-func guideDisplayTitle(title, subtitle string, categories []string) (string, []string) {
-	title = GuideProgramTitle(title, subtitle)
-	display, leagueHint := guideSportsMatchupTitle(title, subtitle)
+func guideDisplayTitleAndSubTitle(title, subtitle string, categories []string) (string, string, []string) {
+	rawTitle := strings.TrimSpace(title)
+	rawSubTitle := strings.TrimSpace(subtitle)
+	resolvedTitle := GuideProgramTitle(rawTitle, rawSubTitle)
+	display, leagueHint := guideSportsMatchupTitle(resolvedTitle, rawSubTitle)
 	if leagueHint != "" {
 		categories = append(categories, leagueHint)
 	}
+	keptSubTitle := ""
+	if rawSubTitle != "" && !IsPlaceholderProgramTitle(rawSubTitle) && !strings.EqualFold(rawSubTitle, display) && leagueHint == "" {
+		keptSubTitle = rawSubTitle
+	}
+	return display, keptSubTitle, dedupeGuideCategories(categories)
+}
+
+func dedupeGuideCategories(categories []string) []string {
+	if len(categories) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(categories))
+	deduped := make([]string, 0, len(categories))
+	for _, category := range categories {
+		trimmed := strings.TrimSpace(category)
+		if trimmed == "" {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		deduped = append(deduped, trimmed)
+	}
+	if len(deduped) == 0 {
+		return nil
+	}
+	return deduped
+}
+
+func guideDisplayTitle(title, subtitle string, categories []string) (string, []string) {
+	display, _, categories := guideDisplayTitleAndSubTitle(title, subtitle, categories)
 	return display, categories
 }
 

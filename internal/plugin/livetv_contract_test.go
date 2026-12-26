@@ -316,3 +316,64 @@ func TestManifestDeclaresLiveTVContractRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestLiveTVContractProgramsExposesEnrichedMetadata(t *testing.T) {
+	t.Parallel()
+
+	store := cache.NewStore()
+	store.Replace(cache.Snapshot{
+		Catalog: model.CatalogState{
+			Source:   model.LiveTVSource(model.SourceModeDirectLogin),
+			Channels: []model.Channel{{ID: "direct:kids", Number: "10", Name: "Kids HD", StreamURL: "https://dispatcharr.example.com/proxy/ts/stream/1"}},
+			Programs: []model.Program{{
+				ID:            "program:41458422",
+				ChannelID:     "direct:kids",
+				Title:         "Bluey",
+				SubTitle:      "Sleepytime",
+				Summary:       "Bingo sleeps in her own bed.",
+				ImageURL:      "https://image.tmdb.org/t/p/w500/bluey.jpg",
+				Categories:    []string{"Kids", "Animation"},
+				StartUnix:     1798178700,
+				EndUnix:       1798179900,
+				IsNew:         true,
+				IsPremiere:    true,
+				IsRepeat:      true,
+				IsFlaggedLive: true,
+			}},
+		},
+	})
+	server := NewHTTPRoutesServerWithSettings(store, func() config.Settings { return config.Settings{} })
+	response := liveTVContractGet(t, server, "/silo-compat/livetv/v1/programs", map[string]any{
+		"start": "1798178000",
+		"end":   "1798182000",
+	})
+	if response.GetStatusCode() != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", response.GetStatusCode(), response.GetBody())
+	}
+	var payload struct {
+		Programs []struct {
+			Title      string   `json:"title"`
+			SubTitle   string   `json:"subTitle"`
+			ImageURL   string   `json:"imageUrl"`
+			Categories []string `json:"categories"`
+			IsKids     bool     `json:"isKids"`
+			IsLive     bool     `json:"isLive"`
+			IsNew      bool     `json:"isNew"`
+			IsPremiere bool     `json:"isPremiere"`
+			IsRepeat   bool     `json:"isRepeat"`
+		} `json:"programs"`
+	}
+	if err := json.Unmarshal(response.GetBody(), &payload); err != nil {
+		t.Fatalf("decode programs: %v", err)
+	}
+	if len(payload.Programs) != 1 {
+		t.Fatalf("expected 1 program, got %d", len(payload.Programs))
+	}
+	got := payload.Programs[0]
+	if got.Title != "Bluey" || got.SubTitle != "Sleepytime" || got.ImageURL != "https://image.tmdb.org/t/p/w500/bluey.jpg" {
+		t.Fatalf("unexpected program metadata: %+v", got)
+	}
+	if !got.IsKids || !got.IsLive || !got.IsNew || !got.IsPremiere || !got.IsRepeat {
+		t.Fatalf("expected enriched flags in contract response: %+v", got)
+	}
+}

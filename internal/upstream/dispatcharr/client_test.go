@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestVersionRequestsJSONAndRejectsHTML(t *testing.T) {
@@ -238,5 +239,36 @@ func TestRefreshTokenStoresRotatedRefreshToken(t *testing.T) {
 	client.mu.Unlock()
 	if refresh != "new-refresh" {
 		t.Fatalf("expected rotated refresh token, got %q", refresh)
+	}
+}
+
+func TestSearchProgramsRequestsEnrichedFieldsWithoutStreams(t *testing.T) {
+	t.Parallel()
+
+	var gotFields string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/epg/programs/search/" {
+			http.NotFound(w, r)
+			return
+		}
+		gotFields = r.URL.Query().Get("fields")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"next":"","results":[{"id":"42","title":"Bluey","sub_title":"Sleepytime","start_time":"2026-12-25T06:05:00Z","end_time":"2026-12-25T06:25:00Z","tvg_id":"kids.us","custom_properties":{"icon":"https://images.example/bluey.jpg","categories":["Kids"],"previously_shown":true},"channels":[{"id":"10"}]}]}`))
+	}))
+	defer server.Close()
+
+	client := NewAPIKeyClient(server.URL, "api-key")
+	start := time.Date(2026, 12, 25, 5, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 26, 5, 0, 0, 0, time.UTC)
+	results, err := client.SearchPrograms(t.Context(), start, end)
+	if err != nil {
+		t.Fatalf("SearchPrograms failed: %v", err)
+	}
+	wantFields := "id,title,sub_title,description,start_time,end_time,tvg_id,custom_properties,channels"
+	if gotFields != wantFields {
+		t.Fatalf("fields query = %q, want %q", gotFields, wantFields)
+	}
+	if len(results) != 1 || results[0].CustomProperties.Icon != "https://images.example/bluey.jpg" || !bool(results[0].CustomProperties.PreviouslyShown) {
+		t.Fatalf("unexpected search results: %+v", results)
 	}
 }

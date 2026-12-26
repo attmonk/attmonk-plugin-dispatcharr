@@ -1062,6 +1062,84 @@ func TestSyncM3UXMLTVBuildsFallbackCatalog(t *testing.T) {
 	}
 }
 
+func TestSyncDispatcharrEnrichesGridProgramsWithSearchCustomProperties(t *testing.T) {
+	t.Parallel()
+
+	store := cache.NewStore()
+	service := NewService(Dependencies{
+		Store: store,
+		DispatcharrFactory: func(config.Settings) DispatcharrClient {
+			return &stubDispatcharrClient{
+				channels: []dispatcharr.Channel{{
+					ID:                     "8529",
+					UUID:                   "chan-uuid-1",
+					Name:                   "Disney Junior West",
+					EffectiveChannelNumber: "4260",
+					EffectiveTVGID:         "DisneyJuniorPacific.us",
+				}},
+				// Slim /api/epg/grid/ payload: carries top-level flags and sub_title, omits custom_properties.
+				programs: []dispatcharr.Program{{
+					ID:          "41458422",
+					Title:       "Bluey",
+					SubTitle:    "Sleepytime",
+					Description: "Bingo sleeps in her own bed.",
+					TVGID:       "DisneyJuniorPacific.us",
+					StartTime:   "2026-12-25T06:05:00Z",
+					EndTime:     "2026-12-25T06:25:00Z",
+					IsNew:       true,
+					IsPremiere:  true,
+				}},
+				// Rich /api/epg/programs/search/ payload for the same program ID: carries custom_properties artwork, categories, and flags.
+				searchPrograms: []dispatcharr.ProgramSearchResult{{
+					Program: dispatcharr.Program{
+						ID:          "41458422",
+						Title:       "Bluey",
+						SubTitle:    "Sleepytime",
+						Description: "Bingo sleeps in her own bed.",
+						TVGID:       "DisneyJuniorPacific.us",
+						StartTime:   "2026-12-25T06:05:00Z",
+						EndTime:     "2026-12-25T06:25:00Z",
+						CustomProperties: dispatcharr.ProgramCustomProperties{
+							Icon:            "https://image.tmdb.org/t/p/w500/bluey.jpg",
+							Categories:      []string{"Kids", "Animation", "Family"},
+							PreviouslyShown: true,
+							Live:            true,
+						},
+					},
+					Channels: []dispatcharr.ProgramChannel{{ID: "8529"}},
+				}},
+			}
+		},
+	})
+
+	settings := config.Settings{
+		SourceMode:      config.SourceModeDirectLogin,
+		DispatcharrURL:  "https://dispatcharr.example.com",
+		DispatcharrUser: "admin",
+		DispatcharrPass: "secret",
+	}
+	if err := service.SyncNow(context.Background(), settings, 1798178700); err != nil {
+		t.Fatalf("SyncNow failed: %v", err)
+	}
+	programs := store.Current().Catalog.Programs
+	if len(programs) != 1 {
+		t.Fatalf("expected 1 merged program without duplicates, got %d: %+v", len(programs), programs)
+	}
+	got := programs[0]
+	if got.SubTitle != "Sleepytime" {
+		t.Fatalf("SubTitle = %q, want Sleepytime", got.SubTitle)
+	}
+	if got.ImageURL != "https://image.tmdb.org/t/p/w500/bluey.jpg" {
+		t.Fatalf("ImageURL = %q, want TMDB poster", got.ImageURL)
+	}
+	if len(got.Categories) != 3 || got.Categories[0] != "Kids" || got.Categories[1] != "Animation" || got.Categories[2] != "Family" {
+		t.Fatalf("Categories = %v, want [Kids Animation Family]", got.Categories)
+	}
+	if !got.IsNew || !got.IsPremiere || !got.IsRepeat || !got.IsFlaggedLive {
+		t.Fatalf("expected union of grid and search flags, got %+v", got)
+	}
+}
+
 type stubDispatcharrClient struct {
 	testErr        error
 	version        dispatcharr.VersionInfo
